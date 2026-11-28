@@ -9,8 +9,14 @@ build-*/
 bin/
 lib/
 packages/
+dist/
 buildenv/pi_binaries/
 buildenv/release/
+
+# FFmpeg sysroot downloaded by scripts/fetch-ffmpeg-sysroot.ps1.
+# Dockerfile.cross installs the same packages through apt instead, so shipping
+# the host copy into the build context only slows the build down.
+sysroot/
 
 # IDE files
 .vscode/

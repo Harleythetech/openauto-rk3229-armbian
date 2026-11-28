@@ -1,0 +1,435 @@
+# syntax=docker/dockerfile:1.7
+# =============================================================================
+# Dockerfile.cross
+#
+# Cross-compiles OpenAuto for the RK3229 (armhf, Debian bookworm) on an
+# x86_64 host.
+#
+# This replaces the existing `--platform=linux/arm/v7` Dockerfile, which runs
+# the whole toolchain - compiler, linker, moc, protoc - under QEMU emulation.
+# That is the reason builds take so long: every single compiler invocation is
+# translated from ARM to x86 and back.
+#
+# Nothing in this image executes armhf code. The armhf packages are installed
+# for their headers and shared objects only; the code generators (Qt's moc/
+# rcc/uic, protoc) are the native amd64 binaries. That works because Debian
+# marks those tool packages `Multi-Arch: foreign`, so apt lets the amd64 copy
+# satisfy the armhf package's dependency. All the -dev packages are
+# `Multi-Arch: same`, so amd64 and armhf copies co-exist cleanly.
+#
+# -----------------------------------------------------------------------------
+# Usage
+# -----------------------------------------------------------------------------
+#   # Release build, artefact -> ./dist/autoapp and ./dist/btservice
+#   docker buildx build --platform linux/amd64 -f Dockerfile.cross \
+#       --output type=local,dest=dist .
+#
+#   # Debug build
+#   docker buildx build --platform linux/amd64 -f Dockerfile.cross \
+#       --build-arg BUILD_TYPE=Debug --output type=local,dest=dist .
+#
+#   # Or just build the image and copy the binary out of it
+#   docker build -f Dockerfile.cross -t openauto-cross:rk3229 .
+#   docker create --name oa openauto-cross:rk3229 && \
+#       docker cp oa:/autoapp ./autoapp && docker rm oa
+#
+# Requires BuildKit (default in Docker Desktop). `RUN --mount=type=cache`
+# keeps the compiler cache and the downloaded .debs off the layer graph.
+# =============================================================================
+
+ARG DEBIAN_SUITE=bookworm
+
+# Full Debian version, *including* the epoch. apt requires the "7:" prefix to
+# match a version; only .deb filenames omit it. The upstream value is the
+# filenames in FFMPEG_DEBS in build.sh, which read
+# libavcodec59_5.1.8-0+deb12u1-v4l2request1_armhf.deb - the epoch lives only in
+# the package metadata, not in the file name.
+ARG FFMPEG_VER=7:5.1.8-0+deb12u1-v4l2request1
+
+
+# =============================================================================
+# Stage 1 - toolchain + armhf development packages
+# =============================================================================
+FROM --platform=$BUILDPLATFORM debian:${DEBIAN_SUITE} AS toolchain
+
+ARG DEBIAN_SUITE
+ARG FFMPEG_VER
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# pkg-config must read the armhf .pc files and nothing else. LIBDIR *replaces*
+# the search path, unlike PATH which appends: with the default path pkg-config
+# would find the x86_64 copies of libdrm/alsa/avcodec and the link would fail.
+ENV PKG_CONFIG_LIBDIR=/usr/lib/arm-linux-gnueabihf/pkgconfig:/usr/share/pkgconfig
+ENV CCACHE_DIR=/ccache
+ENV CCACHE_BASEDIR=/src
+
+# -----------------------------------------------------------------------------
+# armhf architecture + the Jock / v4l2-request FFmpeg repository
+# -----------------------------------------------------------------------------
+RUN set -eux; \
+    dpkg --add-architecture armhf; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends ca-certificates curl gnupg; \
+    curl -fsSL http://apt.undo.it:7242/apt.undo.it.asc \
+        -o /usr/share/keyrings/apt.undo.it.asc; \
+    printf 'deb [arch=armhf signed-by=/usr/share/keyrings/apt.undo.it.asc] http://apt.undo.it:7242 %s main\n' \
+        "${DEBIAN_SUITE}" > /etc/apt/sources.list.d/apt.undo.it.list; \
+    printf '%s\n' \
+        '# Bookworm ships FFmpeg 5.1.9; the v4l2-request build is 5.1.8, so it loses' \
+        '# on raw version comparison and every apt operation would otherwise' \
+        '# prefer 5.1.9. Priority > 1000 authorises the downgrade to 5.1.8.' \
+        '#' \
+        '# NOTE: "Pin: version *v4l2request*" does NOT work here. apt 2.6.2 parses' \
+        '# it without complaint but matches nothing, so every libav version stays' \
+        '# at priority 500 and Debian 5.1.9 wins. Verified: apt-cache policy showed' \
+        '# 500 for all candidates. Pin by origin (the source hostname) instead.' \
+        'Package: libavcodec* libavdevice* libavfilter* libavformat* libavutil* libpostproc* libswresample* libswscale*' \
+        'Pin: origin "apt.undo.it"' \
+        'Pin-Priority: 1001' \
+        > /etc/apt/preferences.d/apt-undo-it.pref; \
+    apt-get update
+
+# -----------------------------------------------------------------------------
+# Build tools (native) + target libraries (armhf)
+# -----------------------------------------------------------------------------
+# Only the five libav* modules OpenAuto actually links are pulled in; adding
+# libavdevice-dev would drag in SDL2 for no reason.
+#
+# The libav packages are requested with an explicit "=version". Do not rely on
+# the pin alone for these: an explicit version makes a missing or renamed
+# package a hard failure, whereas a pin that stops matching silently falls back
+# to Debian's 5.1.9 - which builds fine and then has no h264_v4l2request at
+# runtime. Both the -dev and the runtime package are pinned because the -dev
+# packages depend on the runtime ones at (= exact version), so asking for only
+# the -dev set lets apt drag in 5.1.9 runtime libs and the install fails.
+RUN set -eux; \
+    apt-get install -y --no-install-recommends \
+        build-essential cmake ninja-build pkg-config git ccache \
+        file binutils dpkg-dev \
+        crossbuild-essential-armhf \
+        protobuf-compiler qtbase5-dev-tools \
+        qtbase5-dev:armhf qtmultimedia5-dev:armhf qtconnectivity5-dev:armhf \
+        qtdeclarative5-dev:armhf qtquickcontrols2-5-dev:armhf \
+        libdrm-dev:armhf libasound2-dev:armhf librtaudio-dev:armhf \
+        libtag1-dev:armhf libblkid-dev:armhf libgps-dev:armhf \
+        libusb-1.0-0-dev:armhf libssl-dev:armhf libprotobuf-dev:armhf \
+        libboost-dev:armhf libboost-system-dev:armhf libboost-log-dev:armhf \
+        libboost-thread-dev:armhf libboost-filesystem-dev:armhf \
+        libboost-program-options-dev:armhf libboost-date-time-dev:armhf \
+        "libavcodec-dev:armhf=${FFMPEG_VER}"  "libavcodec59:armhf=${FFMPEG_VER}" \
+        "libavformat-dev:armhf=${FFMPEG_VER}" "libavformat59:armhf=${FFMPEG_VER}" \
+        "libavutil-dev:armhf=${FFMPEG_VER}"   "libavutil57:armhf=${FFMPEG_VER}" \
+        "libswscale-dev:armhf=${FFMPEG_VER}"  "libswscale6:armhf=${FFMPEG_VER}" \
+        "libswresample-dev:armhf=${FFMPEG_VER}" "libswresample4:armhf=${FFMPEG_VER}"
+
+# -----------------------------------------------------------------------------
+# Fail fast instead of failing mysteriously 200 seconds later
+# -----------------------------------------------------------------------------
+# 1. moc/protoc must be x86-64. If apt ever resolves the multiarch dependency
+#    the other way we would get an armhf moc, which only runs under binfmt/QEMU
+#    - exactly the slow path this file exists to avoid.
+# 2. The FFmpeg actually resolved must be the v4l2-request build. Without the
+#    patched decoder the whole DRM PRIME video path in
+#    FFmpegDrmVideoOutput.cpp is dead code (h264_v4l2request does not exist).
+#
+# The package match is deliberately precise. A looser 'libav*' pattern also
+# matches the libavahi* packages (Avahi), which arrive through Qt's D-Bus stack,
+# so it would report a false failure even though FFmpeg is correct.
+#
+# Both the name AND the version are captured. The v4l2-request marker lives only
+# in the version field ("7:5.1.8-0+deb12u1-v4l2request1"); the package names are
+# plain "libavcodec59". Checking the name alone matches nothing and fails always.
+RUN set -eux; \
+    for tool in /usr/lib/qt5/bin/moc /usr/bin/protoc; do \
+        echo "checking $tool"; \
+        readelf -h "$tool" | grep -q 'X86-64' || { \
+            echo "ERROR: $tool is not a native x86-64 binary." >&2; \
+            echo "       The armhf build of it was installed instead." >&2; \
+            exit 1; \
+        }; \
+    done; \
+    dpkg -l | grep -E '^ii +libav(codec|util|format|swscale|swresample)' ; \
+    FFMPEG_PKGS=$(dpkg -l | grep -E '^ii +libav(codec|device|filter|format|util|postproc|swresample|swscale)[0-9]' | awk '{print $2" "$3}'); \
+    if [ -n "$FFMPEG_PKGS" ] && echo "$FFMPEG_PKGS" | grep -qv 'v4l2request'; then \
+        echo "ERROR: a non-v4l2request FFmpeg package is installed:" >&2; \
+        echo "$FFMPEG_PKGS" >&2; \
+        exit 1; \
+    fi; \
+    grep -qa h264_v4l2request /usr/lib/arm-linux-gnueabihf/libavcodec.so.59 || { \
+        echo "ERROR: libavcodec.so.59 has no h264_v4l2request symbol." >&2; \
+        exit 1; \
+    }; \
+    pkg-config --modversion libavcodec >/dev/null || { \
+        echo "ERROR: pkg-config cannot see the armhf libavcodec." >&2; \
+        exit 1; \
+    }; \
+    echo "OK: native tools + v4l2request FFmpeg ${FFMPEG_VER}"
+
+
+# -----------------------------------------------------------------------------
+# CMake toolchain file
+# -----------------------------------------------------------------------------
+# There is deliberately no CMAKE_SYSROOT. All armhf packages live at their real
+# multiarch paths (/usr/include/arm-linux-gnueabihf, /usr/lib/arm-linux-gnueabihf),
+# which is exactly where the pkg-config and Qt5 CMake files point, so nothing
+# needs relocating. CMAKE_LIBRARY_ARCHITECTURE makes find_library() and
+# find_package(Qt5) prefer the armhf directories over the amd64 ones.
+RUN mkdir -p /opt/toolchain && cat > /opt/toolchain/arm-linux-gnueabihf.cmake <<'EOF'
+set(CMAKE_SYSTEM_NAME Linux)
+set(CMAKE_SYSTEM_PROCESSOR armv7l)
+
+set(CMAKE_C_COMPILER   arm-linux-gnueabihf-gcc)
+set(CMAKE_CXX_COMPILER arm-linux-gnueabihf-g++)
+
+# Multiarch: headers and libraries are addressable at their absolute paths, so
+# find_* must be allowed to look outside a sysroot that doesn't exist here.
+set(CMAKE_LIBRARY_ARCHITECTURE arm-linux-gnueabihf)
+set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)   # moc, rcc, uic, protoc = host
+set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY BOTH)
+set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE BOTH)
+set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE BOTH)
+
+# libavcodec.so.59 needs libx264, libdav1d, ... at link time. rpath-link lets the
+# linker resolve those transitive NEEDED entries from the target library dir.
+# /usr/lib is included because aasdk and aap_protobuf are installed there
+# (see the deps stage), and libaasdk.so needs libaap_protobuf.so at link time.
+set(CMAKE_EXE_LINKER_FLAGS_INIT    "-Wl,-rpath-link,/usr/lib/arm-linux-gnueabihf -Wl,-rpath-link,/usr/lib")
+set(CMAKE_SHARED_LINKER_FLAGS_INIT "-Wl,-rpath-link,/usr/lib/arm-linux-gnueabihf -Wl,-rpath-link,/usr/lib")
+
+# Default install prefix. The deps stage overrides this with --prefix /usr on
+# purpose - see the note there about <aap_protobuf/...> include paths.
+set(CMAKE_INSTALL_PREFIX /usr/local)
+EOF
+
+ENV CMAKE_TOOLCHAIN_FILE=/opt/toolchain/arm-linux-gnueabihf.cmake
+
+
+# =============================================================================
+# Stage 2 - aasdk (+ aap_protobuf), compiled for armhf
+# =============================================================================
+# Neither is packaged for Debian, so they are built from source here. They are
+# kept in their own stage: they change rarely, so rebuilding OpenAuto after
+# editing a .cpp does not recompile them.
+#
+# aasdk vendors aap_protobuf in its own protobuf/ subdirectory: it does
+# `add_subdirectory(protobuf)` unconditionally and installs libaap_protobuf.so
+# plus headers under include/aap_protobuf/, which is exactly what OpenAuto's
+# cmake_modules/Findaap_protobuf.cmake looks for. There is no separate
+# aap_protobuf clone. (BUILD.md still points at nicknakos/aap_protobuf, but that
+# repository no longer exists - a separate clone fails with
+# "could not read Username for 'https://github.com'", git's 404 behaviour.)
+FROM --platform=$BUILDPLATFORM toolchain AS deps
+
+ARG AASDK_REPO=https://github.com/opencardev/aasdk.git
+# Pinned for reproducibility: `newdev` is a moving branch. Override with
+# --build-arg AASDK_REF=<branch|tag|sha> to track something else.
+ARG AASDK_REF=v4.1.20260427-newdev.5
+# libaasdk's SONAME is NOT derived from the tag. With no override, aasdk uses
+# date-based versioning and sets SOVERSION to the build year in UTC, so the
+# default produces libaasdk.so.2026 - which changes every January and silently
+# breaks a binary deployed against a board built in a previous year. Set this to
+# pin it: -DAASDK_VERSION_OVERRIDE=4.1.20260427 yields libaasdk.so.4 forever.
+# Empty keeps upstream's default behaviour.
+ARG AASDK_VERSION_OVERRIDE=
+
+WORKDIR /opt/deps
+
+RUN --mount=type=cache,target=/ccache \
+    set -eux; \
+    if [ -n "$AASDK_REF" ]; then \
+        mkdir aasdk && cd aasdk; \
+        git init -q; \
+        git remote add origin "$AASDK_REPO"; \
+        git fetch --depth 1 origin "$AASDK_REF"; \
+        git checkout -q FETCH_HEAD; \
+        cd ..; \
+    else \
+        git clone --depth 1 "$AASDK_REPO" aasdk; \
+    fi; \
+    cmake -S aasdk -B aasdk/build -G Ninja \
+        -DCMAKE_TOOLCHAIN_FILE=/opt/toolchain/arm-linux-gnueabihf.cmake \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_LIBDIR=lib \
+        -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+        -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+        -DBUILD_TESTING=OFF \
+        -DAASDK_TEST=OFF \
+        -DSKIP_BUILD_PROTOBUF=ON \
+        -DSKIP_BUILD_ABSL=ON \
+        -DAASDK_VERSION_OVERRIDE="$AASDK_VERSION_OVERRIDE"; \
+    cmake --build aasdk/build; \
+    cmake --install aasdk/build --prefix /usr
+
+# Install prefix is /usr, not the /usr/local from the toolchain file. The sources
+# include <aasdk/...> and <aap_protobuf/...>, so the *parent* of each package
+# directory has to be on the include path. Findaasdk.cmake and
+# Findaap_protobuf.cmake both return the package directory itself
+# (/usr/include/aasdk rather than /usr/include), which only resolves because
+# /usr/include is searched implicitly by gcc. /usr/local/include is not, so
+# installing there gives "aap_protobuf/service/...: No such file or directory".
+# /usr also matches the layout on the device, where these come from packages.
+#
+# Sanity check: the libraries must be ARM objects, not host code. A common
+# failure mode is a dependency project ignoring CMAKE_TOOLCHAIN_FILE and
+# silently producing x86-64 libraries, which then fails at the final link with
+# a wall of "incompatible" errors.
+RUN set -eux; \
+    for lib in /usr/lib/libaasdk.so* /usr/lib/libaap_protobuf*.so*; do \
+        echo "checking $lib"; \
+        readelf -h "$lib" | grep -q 'ARM' || { \
+            echo "ERROR: $lib is not an ARM object." >&2; exit 1; \
+        }; \
+    done; \
+    test -f /usr/include/aasdk/Version.hpp || { \
+        echo "ERROR: aasdk headers not found in /usr/include/aasdk." >&2; exit 1; \
+    }; \
+    test -f /usr/include/aap_protobuf/service/media/sink/message/KeyCode.pb.h || { \
+        echo "ERROR: aap_protobuf headers not found in /usr/include/aap_protobuf." >&2; exit 1; \
+    }
+
+
+# =============================================================================
+# Stage 3 - OpenAuto
+# =============================================================================
+FROM --platform=$BUILDPLATFORM deps AS build
+
+ARG BUILD_TYPE=Release
+ARG GIT_COMMIT_ID=unknown
+ARG GIT_BRANCH=unknown
+ARG GIT_DESCRIBE=unknown
+ARG GIT_DIRTY=0
+ARG GIT_COMMIT_TIMESTAMP=unknown
+
+# gitversion.cmake prefers these over shelling out to git, which matters because
+# .git is excluded from the build context.
+ENV GIT_COMMIT_ID=${GIT_COMMIT_ID}
+ENV GIT_BRANCH=${GIT_BRANCH}
+ENV GIT_DESCRIBE=${GIT_DESCRIBE}
+ENV GIT_DIRTY=${GIT_DIRTY}
+ENV GIT_COMMIT_TIMESTAMP=${GIT_COMMIT_TIMESTAMP}
+
+# Debian package naming (used only if you run `cpack`; the default target does
+# not). cmake_modules/DebPackageFilename.cmake names the .deb
+# <name>_<version>_<release>_<arch>.deb and derives <release> from
+# DISTRO_DEB_RELEASE, producing "unknown" when it is unset.
+#
+# DISTRO_DEB_SUITE must be set whenever DISTRO_DEB_RELEASE is: the suite
+# detection falls back to running lsb_release, which is not installed in this
+# image and calls message(FATAL_ERROR) - so an unset suite turns an opt-in
+# packaging step into a configure failure. Setting it from DEBIAN_SUITE avoids
+# invoking lsb_release at all.
+ARG DISTRO_DEB_RELEASE=
+ENV DISTRO_DEB_SUITE=${DEBIAN_SUITE}
+ENV DISTRO_DEB_RELEASE=${DISTRO_DEB_RELEASE}
+
+WORKDIR /src
+COPY . /src
+
+# Note: CMAKE_CXX_FLAGS / CMAKE_CXX_FLAGS_DEBUG are intentionally not passed.
+# CMakeLists.txt line 27 overwrites CMAKE_CXX_FLAGS with ${CMAKE_CXX_FLAGS_INIT},
+# so a -DCMAKE_CXX_FLAGS would be discarded anyway; the per-configuration flags
+# are what survive.
+RUN --mount=type=cache,target=/ccache \
+    set -eux; \
+    RELEASE_ARG=; \
+    if [ -n "${DISTRO_DEB_RELEASE:-}" ]; then \
+        RELEASE_ARG="-DCPACK_DEBIAN_PACKAGE_RELEASE=${DISTRO_DEB_RELEASE}"; \
+    fi; \
+    cmake -S /src -B /src/build-release -G Ninja \
+        -DCMAKE_TOOLCHAIN_FILE=/opt/toolchain/arm-linux-gnueabihf.cmake \
+        -DCMAKE_BUILD_TYPE="${BUILD_TYPE}" \
+        -DNOPI=ON \
+        -DUSE_FFMPEG_DRM=ON \
+        -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+        -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+        ${RELEASE_ARG} \
+        -DCPACK_DEBIAN_PACKAGE_DEPENDS="libavcodec59, libavutil57, libswscale6, libswresample4, libavformat59, libdrm2, libasound2, libqt5gui5, libqt5multimedia5, libqt5quick5, libqt5qml5, libqt5dbus5, libqt5bluetooth5, libqt5network5, libqt5quickcontrols2-5, librtaudio6, libtag1v5, libblkid1, libgps28, libusb-1.0-0, libssl3, libprotobuf32, libboost-log1.74.0, libboost-system1.74.0" \
+        -DCPACK_DEBIAN_PACKAGE_SHLIBDEPS=OFF; \
+    cmake --build /src/build-release --parallel
+
+# Verify the output really is an armhf executable linked against the patched
+# FFmpeg. `file` and readelf parse the binary, they never execute it.
+# btservice is checked too: it is exported alongside autoapp, so a link error in
+# it must fail the build here rather than at runtime on the board.
+RUN set -eux; \
+    for bin in autoapp btservice; do \
+        test -x "/src/build-release/bin/$bin"; \
+        file "/src/build-release/bin/$bin"; \
+        readelf -h "/src/build-release/bin/$bin" | grep -q 'ARM'; \
+    done; \
+    readelf -d /src/build-release/bin/autoapp | grep -E 'NEEDED' | grep -q 'libavcodec.so.59'
+
+
+# =============================================================================
+# Optional - a runtime image for the board
+# =============================================================================
+# Not part of the default target (it is declared *before* the export stage for
+# that reason: BuildKit builds the last stage unless --target is given). Build it
+# to get a deployable image that carries the armhf runtime dependencies (Qt5, the
+# v4l2-request FFmpeg, ...).
+#   docker buildx build --platform linux/arm/v7 -f Dockerfile.cross \
+#       --target runtime -t openauto-runtime:rk3229 .
+FROM --platform=linux/arm/v7 debian:${DEBIAN_SUITE} AS runtime
+
+ARG DEBIAN_SUITE
+ARG FFMPEG_VER=7:5.1.8-0+deb12u1-v4l2request1
+
+ENV DEBIAN_FRONTEND=noninteractive
+ENV QT_QPA_PLATFORM=eglfs
+
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends ca-certificates curl; \
+    curl -fsSL http://apt.undo.it:7242/apt.undo.it.asc \
+        -o /usr/share/keyrings/apt.undo.it.asc; \
+    printf 'deb [signed-by=/usr/share/keyrings/apt.undo.it.asc] http://apt.undo.it:7242 %s main\n' \
+        "${DEBIAN_SUITE}" > /etc/apt/sources.list.d/apt.undo.it.list; \
+    printf '%s\n' \
+        '# See the toolchain stage: "Pin: version" matches nothing on apt 2.6.2,' \
+        '# and this stage would otherwise silently ship Debian FFmpeg 5.1.9, which' \
+        '# has no h264_v4l2request and makes the DRM PRIME path dead code.' \
+        'Package: libavcodec* libavdevice* libavfilter* libavformat* libavutil* libpostproc* libswresample* libswscale*' \
+        'Pin: origin "apt.undo.it"' \
+        'Pin-Priority: 1001' \
+        > /etc/apt/preferences.d/apt-undo-it.pref; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends \
+        "libavcodec59=${FFMPEG_VER}" "libavformat59=${FFMPEG_VER}" \
+        "libavutil57=${FFMPEG_VER}" "libswscale6=${FFMPEG_VER}" \
+        "libswresample4=${FFMPEG_VER}" \
+        libdrm2 libasound2 librtaudio6 libtag1v5 libblkid1 libgps28 \
+        libusb-1.0-0 libssl3 libprotobuf32 libboost-log1.74.0 \
+        libboost-system1.74.0 libboost-thread1.74.0 \
+        libqt5core5a libqt5gui5 libqt5dbus5 libqt5network5 libqt5multimedia5 \
+        libqt5bluetooth5 libqt5qml5 libqt5quick5 libqt5quickcontrols2-5 \
+        qml-module-qtquick2 qml-module-qtquick-controls2 \
+        qml-module-qtquick-window2 qml-module-qtquick-layouts; \
+    grep -qa h264_v4l2request /usr/lib/arm-linux-gnueabihf/libavcodec.so.59 || { \
+        echo "ERROR: runtime image got an FFmpeg without h264_v4l2request." >&2; \
+        exit 1; \
+    }; \
+    rm -rf /var/lib/apt/lists/*
+
+COPY --from=build /usr/local/lib/libaasdk.so* /usr/local/lib/
+COPY --from=build /usr/local/lib/libaap_protobuf*.so* /usr/local/lib/
+COPY --from=build /src/build-release/bin/autoapp /usr/local/bin/autoapp
+
+RUN set -eux; \
+    ldconfig; \
+    ldd /usr/local/bin/autoapp | grep -q 'libavcodec.so.59'; \
+    /usr/local/bin/autoapp --help 2>&1 | head -n1 || true
+
+ENTRYPOINT ["/usr/local/bin/autoapp"]
+
+
+# =============================================================================
+# Stage 4 - artefact export (this is the LAST stage, i.e. the default target)
+# =============================================================================
+# `docker buildx build --output type=local,dest=dist` exports this stage, so the
+# host ends up with dist/autoapp only - not a 3 GB build image filesystem.
+FROM scratch AS export
+
+COPY --from=build /src/build-release/bin/autoapp  /autoapp
+COPY --from=build /src/build-release/bin/btservice /btservice
+

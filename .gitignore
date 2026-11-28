@@ -2,6 +2,8 @@
 lib/
 bin/
 build/
+dist/
+sysroot/
 .vscode/
 openauto.ini
 CMakeLists.txt.user

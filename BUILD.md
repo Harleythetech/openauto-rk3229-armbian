@@ -124,6 +124,10 @@ OpenAuto requires the Android Auto SDK (aasdk) library.
 
 ### Clone and Build aasdk
 
+`aasdk` vendors `aap_protobuf` in its own `protobuf/` subdirectory and installs
+both `libaasdk.so` and `libaap_protobuf.so`, so a **single** clone builds both.
+There is nothing else to clone.
+
 ```bash
 cd ~
 git clone https://github.com/opencardev/aasdk.git
@@ -136,19 +140,10 @@ sudo make install
 sudo ldconfig
 ```
 
-### Clone and Build aap_protobuf
-
-```bash
-cd ~
-git clone https://github.com/nicknakos/aap_protobuf.git
-cd aap_protobuf
-
-mkdir build && cd build
-cmake -DCMAKE_BUILD_TYPE=Release ..
-make -j$(nproc)
-sudo make install
-sudo ldconfig
-```
+> **Note:** older instructions told you to clone a separate `aap_protobuf` from
+> `nicknakos/aap_protobuf`. That repository no longer exists (GitHub returns
+> 404, and `git clone` fails with `could not read Username for
+> 'https://github.com'`). It is not needed — `aasdk` already contains it.
 
 ---
 
@@ -246,6 +241,37 @@ make -j$(nproc)
 ```
 
 ### Using Docker (Alternative)
+
+#### Fast: native cross-compilation (recommended for x86_64)
+
+`Dockerfile.cross` builds the armhf binary on the native x86_64 toolchain. Nothing
+runs under QEMU, so this is far quicker than the emulated image below.
+
+```bash
+# Release -> ./dist/autoapp, ./dist/btservice
+docker buildx build --platform linux/amd64 -f Dockerfile.cross \
+    --output type=local,dest=dist .
+
+# Debug
+docker buildx build --platform linux/amd64 -f Dockerfile.cross \
+    --build-arg BUILD_TYPE=Debug --output type=local,dest=dist .
+```
+
+On Windows the wrapper script does the same thing:
+
+```powershell
+./scripts/build-docker.ps1            # Release
+./scripts/build-docker.ps1 -Debug     # Debug
+./scripts/build-docker.ps1 -RuntimeImage -Tag openauto-runtime:rk3229
+```
+
+See [docs/DOCKER-CROSS-BUILD.md](docs/DOCKER-CROSS-BUILD.md) for how the
+multiarch package resolution, the FFmpeg version pin and the ccache mount work.
+
+#### Slow: emulated armhf rootfs
+
+Runs the whole toolchain (compiler, `moc`, `protoc`) under QEMU. Only useful if
+you need a genuine armhf chroot.
 
 ```bash
 # Build using Docker with Armbian rootfs
