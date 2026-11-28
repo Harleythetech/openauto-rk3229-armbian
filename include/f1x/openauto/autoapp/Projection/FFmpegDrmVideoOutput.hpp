@@ -26,12 +26,13 @@
  * jock's Armbian build with DRM hwaccel support.
  *
  * IMPORTANT: On RK3229 with jock's FFmpeg:
- * - Supported hwaccels: drm, vaapi, vdpau, opencl, vulkan (NOT v4l2m2m)
- * - Use "-hwaccel drm -hwaccel_output_format drm_prime"
- * - v4l2_request probe errors during init are benign
- * - FFmpeg's DRM framework negotiates with rkvdec VPU
+ * - The v4l2-request decoder "h264_v4l2request" is the only decoder that can
+ *   emit AV_PIX_FMT_DRM_PRIME frames; the generic "h264" decoder cannot use
+ *   AV_HWDEVICE_TYPE_DRM and silently falls back to CPU decoding.
+ * - Decoders must therefore be requested BY NAME, not via AV_CODEC_ID_H264.
+ * - FFmpeg's DRM framework negotiates with the rkvdec VPU and exports DMABUFs.
  *
- * Pipeline: H.264 data -> FFmpeg h264 (DRM hwaccel) -> DRM Prime -> KMS display
+ * Pipeline: H.264 data -> h264_v4l2request -> DRM Prime -> KMS display
  *
  * Key Features:
  * - Uses native h264 decoder with DRM hardware context
@@ -96,7 +97,7 @@ namespace f1x
          * framework.
          *
          * Features:
-         * - Hardware accelerated H.264 decoding via DRM hwaccel (rkvdec on RK3229)
+         * - Hardware accelerated H.264 decoding via the v4l2-request decoder (rkvdec)
          * - Zero-copy DRM Prime path to KMS display
          * - Minimal internal buffering (decode-on-demand)
          * - DRM hardware cursor support
@@ -232,10 +233,9 @@ namespace f1x
           void cleanupCursor();
 
           /**
-           * @brief Waits for VSync/page flip completion.
-           * Ensures the previous frame is no longer in use before releasing its buffer.
+           * @brief Destroys the software fallback dumb buffer and swscale context.
            */
-          void waitForPageFlip();
+          void releaseSoftwareBuffer();
 
           /**
            * @brief Converts software-decoded frame to displayable format.
@@ -272,10 +272,14 @@ namespace f1x
           void *swDumbMap_;           // Mapped memory for SW frames
           size_t swDumbSize_;         // Size of mapped memory
           uint32_t swDumbPitch_;      // Stride of dumb buffer (64-byte aligned)
+          int swFrameWidth_;          // Frame geometry the dumb buffer was built for
+          int swFrameHeight_;
+          int swFrameFormat_;         // AVPixelFormat swsCtx_ was built for
 
           // DRM display state
           int drmFd_;
-          bool ownsDrmFd_; // True if we opened the fd, false if using Qt's fd
+          bool ownsDrmFd_; // True if we opened/duplicated the fd and must close it
+          bool drmMaster_; // True if we acquired DRM master ourselves
           uint32_t connectorId_;
           uint32_t crtcId_;
           uint32_t planeId_;
@@ -286,8 +290,13 @@ namespace f1x
           // Frame buffer tracking for page flipping
           uint32_t currentFbId_;
           uint32_t previousFbId_;
-          uint32_t currentHandle_;  // GEM handle for cleanup
-          uint32_t previousHandle_; // Previous GEM handle
+          // One DRM PRIME frame can map onto more than one GEM object, and every
+          // object needs its own handle closed. Tracking a single handle leaked
+          // the rest and eventually exhausted CMA.
+          uint32_t currentHandles_[4];
+          int currentHandleCount_;
+          uint32_t previousHandles_[4];
+          int previousHandleCount_;
 
           // Atomic DRM API property IDs (for overlay plane without DRM master)
           uint32_t planePropFbId_;

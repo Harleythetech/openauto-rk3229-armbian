@@ -267,6 +267,13 @@ install(FILES packaging/eglfs.json
     DESTINATION /etc
 )
 
+# ALSA default with dmix. Not installed over /etc/asound.conf because the
+# distro owns that file; postinst appends it to there if absent.
+install(FILES packaging/asound.conf
+    DESTINATION /etc
+    RENAME asound.conf.openauto
+)
+
 # Install systemd service files (btservice only - autoapp uses autologin + bash_profile)
 install(FILES 
     packaging/systemd/openauto-btservice.service
@@ -338,30 +345,46 @@ install(FILES
 )
 
 # Packaging configuration (DEB via CPack)
-# Auto-detect architecture for proper Debian packaging
-execute_process(
-    COMMAND dpkg --print-architecture
-    OUTPUT_VARIABLE DETECTED_ARCH
-    OUTPUT_STRIP_TRAILING_WHITESPACE
-    ERROR_QUIET
-)
+# The package architecture must describe the *target*, not the build host.
+# `dpkg --print-architecture` reports the host, so it is only consulted for a
+# native build; in a cross build it would silently produce an `amd64` package
+# containing armhf binaries. CMAKE_SYSTEM_PROCESSOR is set by the toolchain file
+# (armv7l for the RK3229) and is the correct source when cross-compiling.
+set(DETECTED_ARCH "")
+
+if(NOT CMAKE_CROSSCOMPILING)
+    execute_process(
+        COMMAND dpkg --print-architecture
+        OUTPUT_VARIABLE DETECTED_ARCH
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        ERROR_QUIET
+    )
+endif()
+
 if(DETECTED_ARCH)
     set(CPACK_DEBIAN_PACKAGE_ARCHITECTURE "${DETECTED_ARCH}")
     message(STATUS "Detected architecture for packaging: ${DETECTED_ARCH}")
 else()
-    # Fallback to system processor
-    if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
-        set(CPACK_DEBIAN_PACKAGE_ARCHITECTURE "amd64")
-    elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64")
+    # Either cross-compiling, or dpkg is unavailable. Derive from the target.
+    # The compiler triplet is checked too: some cross toolchain files set
+    # CMAKE_SYSTEM_PROCESSOR to a bare "arm", which does not identify the ABI.
+    set(_target_hint "${CMAKE_SYSTEM_PROCESSOR} ${CMAKE_CXX_COMPILER}")
+    if(_target_hint MATCHES "aarch64|arm64")
         set(CPACK_DEBIAN_PACKAGE_ARCHITECTURE "arm64")
-    elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "armv7l")
+    elseif(_target_hint MATCHES "armv7|armhf|gnueabihf|armv8l")
         set(CPACK_DEBIAN_PACKAGE_ARCHITECTURE "armhf")
-    elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "i386|i686")
+    elseif(_target_hint MATCHES "arm")
+        # armv6 and older, soft-float: Debian's armel, not armhf. Guessing armhf
+        # here would produce packages that fail to install on the target.
+        set(CPACK_DEBIAN_PACKAGE_ARCHITECTURE "armel")
+    elseif(_target_hint MATCHES "x86_64|AMD64")
+        set(CPACK_DEBIAN_PACKAGE_ARCHITECTURE "amd64")
+    elseif(_target_hint MATCHES "i386|i686")
         set(CPACK_DEBIAN_PACKAGE_ARCHITECTURE "i386")
     else()
         set(CPACK_DEBIAN_PACKAGE_ARCHITECTURE "unknown")
     endif()
-    message(STATUS "Fallback architecture detection: ${CPACK_DEBIAN_PACKAGE_ARCHITECTURE}")
+    message(STATUS "Architecture for packaging (from target): ${CPACK_DEBIAN_PACKAGE_ARCHITECTURE}")
 endif()
 
 set(CPACK_GENERATOR "DEB")

@@ -54,6 +54,15 @@ case "$1" in
             /bin/systemctl enable openauto-btservice.service || true
         fi
 
+        # Make the playback device shareable between the three Android Auto
+        # audio channels (media / guidance / system). A bare hw: PCM accepts a
+        # single opener, so guidance and system audio would otherwise be
+        # refused with STATUS_INVALID_CHANNEL.
+        if [ -f /etc/asound.conf.openauto ] && ! grep -q 'pcm.oa_dmix' /etc/asound.conf 2>/dev/null; then
+            cp -a /etc/asound.conf /etc/asound.conf.openauto-backup 2>/dev/null || true
+            cat /etc/asound.conf.openauto >> /etc/asound.conf || true
+        fi
+
         echo ""
         echo "OpenAuto (RK3229/Armbian) installed successfully!"
         echo ""

@@ -1,7 +1,7 @@
 {
   "device": "/dev/dri/card0",
   "hwcursor": false,
-  "pbuffers": true,
+  "pbuffers": false,
   "separateScreens": false,
   "outputs": [
     { "name": "HDMI-A-1", "mode": "preferred" }

@@ -26,11 +26,12 @@
  * using the DRM hwaccel framework with drm_prime output.
  *
  * IMPORTANT: On RK3229 with jock's FFmpeg build:
- * - Supported hwaccels: vdpau, vaapi, drm, opencl, vulkan
+ * - Supported hwdevice types: vdpau, vaapi, drm, opencl, vulkan
  * - The "-hwaccel v4l2m2m" flag is NOT recognized
- * - The working path is "-hwaccel drm -hwaccel_output_format drm_prime"
- * - v4l2_request probe errors during init are BENIGN - FFmpeg's DRM
- *   framework successfully negotiates with rkvdec VPU via DRM-PRIME path
+ * - AV_CODEC_ID_H264 always resolves to the CPU "h264" decoder, which cannot
+ *   use a DRM hwdevice. The hardware path requires selecting "h264_v4l2request"
+ *   by name - that is the decoder Jock's patch adds.
+ * - v4l2_request probe errors during init are BENIGN
  *
  * Pipeline Architecture:
  * ┌──────────────┐    ┌────────────────────┐    ┌─────────────────┐
@@ -82,6 +83,8 @@ extern "C"
 #include <signal.h>
 
 // Standard library
+#include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cstring>
 #include <cstdlib>
@@ -106,6 +109,63 @@ inline uint32_t alignStride(uint32_t width, uint32_t bytesPerPixel)
   return (stride + RK_VOP_STRIDE_ALIGNMENT - 1) &
          ~(RK_VOP_STRIDE_ALIGNMENT - 1);
 }
+
+namespace
+{
+// Closes every GEM handle in the array and resets it. A DRM PRIME frame may be
+// backed by several objects (one DMA-BUF each), so closing only the first one
+// leaks the rest until the process exits.
+void closeGemHandles(int drmFd, uint32_t (&handles)[4], int &count)
+{
+  if (drmFd >= 0)
+  {
+    for (int i = 0; i < count && i < 4; ++i)
+    {
+      if (handles[i] == 0)
+        continue;
+
+      struct drm_gem_close closeReq = {};
+      closeReq.handle = handles[i];
+      ioctl(drmFd, DRM_IOCTL_GEM_CLOSE, &closeReq);
+    }
+  }
+
+  for (int i = 0; i < 4; ++i)
+    handles[i] = 0;
+  count = 0;
+}
+
+// True when the decoder can hand us zero-copy DMA-BUFs.
+//
+// DRM_PRIME is advertised through AVCodecHWConfig, not through codec->pix_fmts:
+// pix_fmts lists the formats a decoder produces *by itself*, while the DRM
+// surface arrives from a hwaccel. Checking pix_fmts therefore reports every
+// hwaccel-capable decoder as software-only.
+//
+// On Jock's FFmpeg 5.1.8 build there is no "h264_v4l2request" decoder at all -
+// the v4l2-request/RKVDec path is reached through the plain "h264" decoder,
+// whose DRM hw config activates once a DRM hw_device_ctx is attached.
+bool codecCanOutputDrmPrime(const AVCodec *codec)
+{
+  if (codec == nullptr)
+    return false;
+
+  for (int i = 0;; ++i)
+  {
+    const AVCodecHWConfig *config = avcodec_get_hw_config(codec, i);
+    if (config == nullptr)
+      break;
+
+    if (config->pix_fmt == AV_PIX_FMT_DRM_PRIME)
+      return true;
+  }
+
+  return false;
+}
+
+// Set by get_format_callback() when FFmpeg actually negotiates a hardware frame.
+std::atomic<bool> g_drmPrimeSelected{false};
+} // namespace
 
 namespace f1x
 {
@@ -162,16 +222,17 @@ namespace f1x
           {
             if (*p == AV_PIX_FMT_DRM_PRIME)
             {
+              g_drmPrimeSelected.store(true);
               OPENAUTO_LOG(info) << "[FFmpegDrmVideoOutput] get_format: Selected "
                                     "DRM_PRIME (hardware accelerated)";
               return AV_PIX_FMT_DRM_PRIME;
             }
           }
 
-          // Second pass: accept any available format (software fallback)
-          // Log what formats are available
+          g_drmPrimeSelected.store(false);
           OPENAUTO_LOG(warning) << "[FFmpegDrmVideoOutput] get_format: DRM_PRIME not "
                                    "available, falling back to software";
+
           for (const enum AVPixelFormat *p = pix_fmts; *p != AV_PIX_FMT_NONE; p++)
           {
             const char *name = av_get_pix_fmt_name(*p);
@@ -180,8 +241,16 @@ namespace f1x
                 << (name ? name : "unknown");
           }
 
-          // Return first available format (usually YUV420P for H.264)
-          return pix_fmts[0];
+          // Prefer a real software format. Picking a different hwaccel format
+          // (e.g. VAAPI) would produce frames displaySoftwareFrame() cannot read.
+          for (const enum AVPixelFormat *p = pix_fmts; *p != AV_PIX_FMT_NONE; p++)
+          {
+            const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(*p);
+            if (desc != nullptr && !(desc->flags & AV_PIX_FMT_FLAG_HWACCEL))
+              return *p;
+          }
+
+          return (*pix_fmts == AV_PIX_FMT_NONE) ? AV_PIX_FMT_YUV420P : pix_fmts[0];
         }
 
         // Static member definitions for DRM cursor (plane-based, not legacy cursor API)
@@ -211,9 +280,12 @@ namespace f1x
               packet_(nullptr), frame_(nullptr), hwDeviceCtx_(nullptr),
               displayedFrame_(nullptr), previousDisplayedFrame_(nullptr),
               swsCtx_(nullptr), swDumbHandle_(0), swDumbFbId_(0), swDumbMap_(nullptr),
-              swDumbSize_(0), swDumbPitch_(0), drmFd_(-1), ownsDrmFd_(false), connectorId_(0), crtcId_(0),
+              swDumbSize_(0), swDumbPitch_(0), swFrameWidth_(0), swFrameHeight_(0),
+              swFrameFormat_(-1), drmFd_(-1), ownsDrmFd_(false), drmMaster_(false),
+              connectorId_(0), crtcId_(0),
               planeId_(0), drmInitialized_(false), usingHwAccel_(false),
-              currentFbId_(0), previousFbId_(0), currentHandle_(0), previousHandle_(0),
+              currentFbId_(0), previousFbId_(0), currentHandles_{},
+              currentHandleCount_(0), previousHandles_{}, previousHandleCount_(0),
               planePropFbId_(0), planePropCrtcId_(0), planePropCrtcX_(0),
               planePropCrtcY_(0), planePropCrtcW_(0), planePropCrtcH_(0),
               planePropSrcX_(0), planePropSrcY_(0), planePropSrcW_(0),
@@ -256,56 +328,39 @@ namespace f1x
 
         void FFmpegDrmVideoOutput::emergencyCleanup()
         {
-          // This is called from signal handler context
-          // Only perform minimal, signal-safe operations
+          // Runs inside a signal handler, so only async-signal-safe operations
+          // are allowed: raw ioctl()/libdrm call wrappers and plain stores.
+          // av_frame_free() and OPENAUTO_LOG() both take locks and would
+          // deadlock if the signal interrupted the thread that already held the
+          // logging mutex - which turns Ctrl-C into a hang.
 
-          // Release displayed frame references to free DRM Prime buffers
-          if (displayedFrame_)
+          if (drmFd_ < 0)
+            return;
+
+          // Take the video plane off screen so the framebuffer objects can go.
+          if (planeId_ != 0)
           {
-            av_frame_free(&displayedFrame_);
-            displayedFrame_ = nullptr;
+            drmModeSetPlane(drmFd_, planeId_, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
           }
 
-          if (previousDisplayedFrame_)
+          if (currentFbId_ != 0)
           {
-            av_frame_free(&previousDisplayedFrame_);
-            previousDisplayedFrame_ = nullptr;
+            drmModeRmFB(drmFd_, currentFbId_);
+            currentFbId_ = 0;
           }
 
-          // Close GEM handles to prevent CMA leaks
-          if (drmFd_ >= 0)
+          if (previousFbId_ != 0)
           {
-            if (currentHandle_ != 0)
-            {
-              struct drm_gem_close closeReq = {};
-              closeReq.handle = currentHandle_;
-              ioctl(drmFd_, DRM_IOCTL_GEM_CLOSE, &closeReq);
-              currentHandle_ = 0;
-            }
-
-            if (previousHandle_ != 0)
-            {
-              struct drm_gem_close closeReq = {};
-              closeReq.handle = previousHandle_;
-              ioctl(drmFd_, DRM_IOCTL_GEM_CLOSE, &closeReq);
-              previousHandle_ = 0;
-            }
-
-            // Remove framebuffers
-            if (currentFbId_ != 0)
-            {
-              drmModeRmFB(drmFd_, currentFbId_);
-              currentFbId_ = 0;
-            }
-
-            if (previousFbId_ != 0)
-            {
-              drmModeRmFB(drmFd_, previousFbId_);
-              previousFbId_ = 0;
-            }
+            drmModeRmFB(drmFd_, previousFbId_);
+            previousFbId_ = 0;
           }
 
-          OPENAUTO_LOG(info) << "[FFmpegDrmVideoOutput] Emergency cleanup completed";
+          closeGemHandles(drmFd_, currentHandles_, currentHandleCount_);
+          closeGemHandles(drmFd_, previousHandles_, previousHandleCount_);
+
+          // The AVFrames are deliberately left alone. They are owned by the
+          // decoder and the kernel reclaims every DMA-BUF when the process
+          // exits, which the handler guarantees by re-raising the signal.
         }
 
         // ============================================================================
@@ -318,6 +373,20 @@ namespace f1x
 
           OPENAUTO_LOG(info)
               << "[FFmpegDrmVideoOutput] open() - Initializing FFmpeg + DRM pipeline";
+
+          // Android Auto may send ChannelOpenRequest again without a Stop in
+          // between. Re-initialising on top of live resources would leak the DRM
+          // fd and the codec context, so tear the old pipeline down first.
+          // (stop() cannot be used here: it takes mutex_, which we already hold.)
+          if (codecCtx_ != nullptr || drmFd_ >= 0)
+          {
+            OPENAUTO_LOG(warning)
+                << "[FFmpegDrmVideoOutput] open() called while already open - "
+                   "releasing previous pipeline";
+            cleanupDecoder();
+            cleanupCursor();
+            cleanupDrm();
+          }
 
           // Step 1: Initialize the DRM display first (needed for hardware context)
           if (!initDrmDisplay())
@@ -357,125 +426,124 @@ namespace f1x
           OPENAUTO_LOG(info) << "[FFmpegDrmVideoOutput] Video dimensions: " << width
                              << "x" << height;
 
-          // On RK3229 with jock's Armbian FFmpeg build:
-          // - "-hwaccel v4l2m2m" is NOT recognized (only drm, vaapi, vdpau, opencl,
-          // vulkan)
-          // - The working path is "-hwaccel drm -hwaccel_output_format drm_prime"
-          // - Use the native h264 decoder with DRM hardware context
-          // - FFmpeg's DRM hwaccel framework handles negotiation with rkvdec VPU
-          // - v4l2_request probe errors during init are benign and expected
+          // Decoder selection is the single most important block in this file.
+          //
+          // avcodec_find_decoder(AV_CODEC_ID_H264) always returns the CPU "h264"
+          // decoder. That decoder has no DRM hwaccel, so get_format_callback()
+          // is never offered AV_PIX_FMT_DRM_PRIME and every frame takes the
+          // software path - while the logs still claim hardware acceleration.
+          // The v4l2-request decoder ("h264_v4l2request") is the one Jock's
+          // patched build adds, and the only one that emits DRM PRIME frames.
+          static const char *const kDecoderCandidates[] = {
+              "h264_v4l2request", // v4l2-request / rkvdec, zero-copy output
+              "h264",             // software fallback, always present
+              nullptr};
 
-          // Use native h264 decoder - DRM hwaccel framework handles HW acceleration
-          codec_ = avcodec_find_decoder(AV_CODEC_ID_H264);
-          if (!codec_)
+          // Create the DRM hwdevice once. Decoders that cannot use it ignore it.
           {
-            OPENAUTO_LOG(error) << "[FFmpegDrmVideoOutput] No H.264 decoder available";
-            return false;
-          }
-
-          const char *decoderName = (codec_ && codec_->name) ? codec_->name : "h264";
-          OPENAUTO_LOG(info) << "[FFmpegDrmVideoOutput] Using decoder: " << decoderName
-                             << " with DRM hwaccel";
-
-          // Create codec context
-          codecCtx_ = avcodec_alloc_context3(codec_);
-          if (!codecCtx_)
-          {
-            OPENAUTO_LOG(error)
-                << "[FFmpegDrmVideoOutput] Failed to allocate codec context";
-            return false;
-          }
-
-          // Set codec parameters for low latency
-          codecCtx_->width = width;
-          codecCtx_->height = height;
-          codecCtx_->thread_count = 1;                 // Single-threaded for lowest latency
-          codecCtx_->thread_type = 0;                  // Disable threading
-          codecCtx_->flags |= AV_CODEC_FLAG_LOW_DELAY; // Low delay mode
-          codecCtx_->flags2 |= AV_CODEC_FLAG2_FAST;    // Fast decoding
-
-          // CRITICAL: Error resilience for VPU driver negotiation
-          // The RK3229 v4l2_request driver may fail initial buffer allocation (ENOBUFS)
-          // These flags prevent FFmpeg from crashing during the negotiation phase
-          codecCtx_->error_concealment = FF_EC_GUESS_MVS | FF_EC_DEBLOCK;
-          codecCtx_->err_recognition = AV_EF_IGNORE_ERR;
-
-          // Set get_format callback for hardware format negotiation
-          // This is called by FFmpeg to select pixel format - we prefer DRM_PRIME
-          // IMPORTANT: Must be set BEFORE avcodec_open2() on same thread
-          codecCtx_->get_format = get_format_callback;
-
-          // Set up DRM hardware device context for HW acceleration
-          // This enables the DRM hwaccel path: -hwaccel drm -hwaccel_output_format
-          // drm_prime The DRM framework negotiates with rkvdec VPU for hardware
-          // decoding
-          {
-            // Create hardware device context for DRM
-            // Try renderD128 first (render node), then card0 (primary node)
             const char *drmDevices[] = {"/dev/dri/renderD128", "/dev/dri/card0",
                                         nullptr};
-            int ret = -1;
-            const char *usedDevice = nullptr;
-
-            for (int i = 0; drmDevices[i] != nullptr; i++)
+            for (int i = 0; drmDevices[i] != nullptr && hwDeviceCtx_ == nullptr; i++)
             {
-              ret = av_hwdevice_ctx_create(&hwDeviceCtx_, AV_HWDEVICE_TYPE_DRM,
-                                           drmDevices[i], nullptr, 0);
+              int ret = av_hwdevice_ctx_create(&hwDeviceCtx_, AV_HWDEVICE_TYPE_DRM,
+                                               drmDevices[i], nullptr, 0);
               if (ret >= 0)
               {
-                usedDevice = drmDevices[i];
-                break;
+                OPENAUTO_LOG(info) << "[FFmpegDrmVideoOutput] DRM hardware device "
+                                      "context created: " << drmDevices[i];
+              }
+              else
+              {
+                hwDeviceCtx_ = nullptr;
               }
             }
 
+            if (hwDeviceCtx_ == nullptr)
+            {
+              OPENAUTO_LOG(warning)
+                  << "[FFmpegDrmVideoOutput] Failed to create DRM HW device context, "
+                     "software decoding only";
+            }
+          }
+
+          g_drmPrimeSelected.store(false);
+
+          // Try the v4l2-request decoder first, then the generic one. A decoder
+          // that fails to open (no /dev/video*, kernel without the request API)
+          // must not take the whole pipeline down with it.
+          //
+          // On FFmpeg 5.1.8 (Jock's build) only "h264" exists, and it is the
+          // correct choice: its DRM hw config routes decoding through the
+          // v4l2-request hwaccel (RKVDec). "h264_v4l2request" is kept first so
+          // newer builds that do ship that decoder still get a direct hit.
+          for (int attempt = 0; kDecoderCandidates[attempt] != nullptr; ++attempt)
+          {
+            const AVCodec *candidate =
+                avcodec_find_decoder_by_name(kDecoderCandidates[attempt]);
+            if (candidate == nullptr)
+            {
+              OPENAUTO_LOG(debug)
+                  << "[FFmpegDrmVideoOutput] Decoder not in this FFmpeg build, "
+                     "trying next: " << kDecoderCandidates[attempt];
+              continue;
+            }
+
+            AVCodecContext *ctx = avcodec_alloc_context3(candidate);
+            if (ctx == nullptr)
+            {
+              OPENAUTO_LOG(error)
+                  << "[FFmpegDrmVideoOutput] Failed to allocate codec context";
+              return false;
+            }
+
+            // Set codec parameters for low latency
+            ctx->width = width;
+            ctx->height = height;
+            ctx->thread_count = 1;                 // Single-threaded: lowest latency
+            ctx->thread_type = 0;                  // Disable threading
+            ctx->flags |= AV_CODEC_FLAG_LOW_DELAY; // Low delay mode
+            ctx->flags2 |= AV_CODEC_FLAG2_FAST;    // Fast decoding
+
+            // Error resilience for VPU driver negotiation: the RK3229 driver can
+            // fail initial buffer allocation (ENOBUFS) while probing.
+            ctx->error_concealment = FF_EC_GUESS_MVS | FF_EC_DEBLOCK;
+            ctx->err_recognition = AV_EF_IGNORE_ERR;
+
+            // Must be set before avcodec_open2() on the same thread.
+            ctx->get_format = get_format_callback;
+
+            const bool drmCapable = codecCanOutputDrmPrime(candidate);
+            if (hwDeviceCtx_ != nullptr)
+            {
+              ctx->hw_device_ctx = av_buffer_ref(hwDeviceCtx_);
+            }
+
+            int ret = avcodec_open2(ctx, candidate, nullptr);
             if (ret < 0)
             {
               char errBuf[256];
               av_strerror(ret, errBuf, sizeof(errBuf));
               OPENAUTO_LOG(warning)
-                  << "[FFmpegDrmVideoOutput] Failed to create DRM HW device context: "
-                  << errBuf;
-              OPENAUTO_LOG(warning)
-                  << "[FFmpegDrmVideoOutput] Falling back to software decoding";
-              usingHwAccel_ = false;
-              // Continue without hardware context - software decoding will be used
+                  << "[FFmpegDrmVideoOutput] Decoder " << candidate->name
+                  << " failed to open: " << errBuf;
+              avcodec_free_context(&ctx);
+              continue;
             }
-            else
-            {
-              codecCtx_->hw_device_ctx = av_buffer_ref(hwDeviceCtx_);
-              usingHwAccel_ = true;
-              OPENAUTO_LOG(info)
-                  << "[FFmpegDrmVideoOutput] DRM hardware device context created: "
-                  << usedDevice;
-              OPENAUTO_LOG(info) << "[FFmpegDrmVideoOutput] Note: v4l2_request probe "
-                                    "errors during decode are benign";
-            }
+
+            codec_ = candidate;
+            codecCtx_ = ctx;
+            usingHwAccel_ = drmCapable;
+            OPENAUTO_LOG(info)
+                << "[FFmpegDrmVideoOutput] Using decoder: " << candidate->name
+                << (drmCapable ? " (DRM PRIME / hardware)" : " (software)");
+            break;
           }
 
-          // Open the decoder
-          // Set options for low latency
-          AVDictionary *opts = nullptr;
-          av_dict_set(&opts, "refcounted_frames", "1", 0);
-
-          // CRITICAL: Disable threading during VPU driver negotiation phase
-          // The RK3229 v4l2_request driver can crash during multi-threaded init
-          // We'll enable threading after first successful frame decode
-          av_dict_set(&opts, "threads", "1", 0);
-
-          int ret = avcodec_open2(codecCtx_, codec_, &opts);
-          av_dict_free(&opts);
-
-          if (ret < 0)
+          if (codecCtx_ == nullptr)
           {
-            char errBuf[256];
-            av_strerror(ret, errBuf, sizeof(errBuf));
-            OPENAUTO_LOG(error) << "[FFmpegDrmVideoOutput] Failed to open codec: "
-                                << errBuf;
+            OPENAUTO_LOG(error) << "[FFmpegDrmVideoOutput] No usable H.264 decoder";
             return false;
           }
-
-          OPENAUTO_LOG(info) << "[FFmpegDrmVideoOutput] Codec opened successfully "
-                                "(single-threaded for init)";
 
           // Create H.264 parser for NAL unit framing
           parser_ = av_parser_init(AV_CODEC_ID_H264);
@@ -505,7 +573,9 @@ namespace f1x
             pixFmtName = "unknown";
 
           OPENAUTO_LOG(info) << "[FFmpegDrmVideoOutput] Decoder initialized: "
-                             << codecName << ", pixel format: " << pixFmtName;
+                             << codecName << ", pixel format: " << pixFmtName
+                             << ", hardware path: "
+                             << (usingHwAccel_ ? "DRM PRIME" : "software");
           return true;
         }
 
@@ -539,8 +609,11 @@ namespace f1x
               if (len > 0)
               {
                 targetPath[len] = '\0';
-                // Look for DRM card0 (Qt EGLFS has this open)
-                if (strstr(targetPath, "/dev/dri/card0") != nullptr)
+                // Qt EGLFS may hold card0 or card1 depending on probe order, so
+                // match any card node. Duplicating the fd shares Qt's DRM
+                // master, which is what lets us drive a plane without taking
+                // the display over from EGLFS.
+                if (strstr(targetPath, "/dev/dri/card") != nullptr)
                 {
                   int existingFd = atoi(entry->d_name);
                   // Dup the fd to share the DRM master context
@@ -548,9 +621,10 @@ namespace f1x
                   if (drmFd_ >= 0)
                   {
                     foundQtFd = true;
-                    ownsDrmFd_ = true; // We own the dup'd fd
+                    ownsDrmFd_ = true; // We own the dup'd fd and must close it
                     OPENAUTO_LOG(info) << "[FFmpegDrmVideoOutput] Found Qt's DRM fd "
-                                       << existingFd << ", dup'd to " << drmFd_;
+                                       << existingFd << " (" << targetPath
+                                       << "), dup'd to " << drmFd_;
                     break;
                   }
                 }
@@ -576,6 +650,7 @@ namespace f1x
             // Try to become DRM master (will likely fail if Qt has it)
             if (drmSetMaster(drmFd_) == 0)
             {
+              drmMaster_ = true;
               OPENAUTO_LOG(info) << "[FFmpegDrmVideoOutput] Acquired DRM master";
             }
             else
@@ -683,7 +758,21 @@ namespace f1x
             return false;
           }
 
-          OPENAUTO_LOG(info) << "[FFmpegDrmVideoOutput] Using CRTC: " << crtcId_;
+          // Translate the CRTC id into an index: drmModePlane::possible_crtcs is
+          // a bitmask of CRTC *indices*, not ids. Hardcoding bit 0 picks planes
+          // that cannot drive this CRTC on multi-CRTC hardware.
+          uint32_t crtcIndex = 0;
+          for (int i = 0; i < resources->count_crtcs; i++)
+          {
+            if (resources->crtcs[i] == crtcId_)
+            {
+              crtcIndex = static_cast<uint32_t>(i);
+              break;
+            }
+          }
+
+          OPENAUTO_LOG(info) << "[FFmpegDrmVideoOutput] Using CRTC: " << crtcId_
+                             << " (index " << crtcIndex << ")";
 
           drmModeFreeConnector(connector);
           drmModeFreeResources(resources);
@@ -712,7 +801,7 @@ namespace f1x
                 continue;
 
               // Check if this plane can be used with our CRTC
-              if (!(plane->possible_crtcs & (1 << 0))) // Assuming CRTC index 0
+              if (!(plane->possible_crtcs & (1u << crtcIndex)))
               {
                 drmModeFreePlane(plane);
                 continue;
@@ -1075,6 +1164,59 @@ namespace f1x
           const uint8_t *data = buffer.cdata;
           int dataSize = static_cast<int>(buffer.size);
 
+          // Pull every frame the decoder has ready and hand it to the display.
+          auto drainFrames = [this]() -> int
+          {
+            int produced = 0;
+
+            while (true)
+            {
+              int ret = avcodec_receive_frame(codecCtx_, frame_);
+
+              // EAGAIN/EOF: nothing more buffered. ENOBUFS: the RK3229 VPU
+              // driver is still negotiating, which is expected during startup.
+              if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF ||
+                  ret == AVERROR(ENOBUFS))
+              {
+                break;
+              }
+
+              if (ret < 0)
+              {
+                char errBuf[256];
+                av_strerror(ret, errBuf, sizeof(errBuf));
+                OPENAUTO_LOG(warning)
+                    << "[FFmpegDrmVideoOutput] Receive frame error: " << errBuf;
+                break;
+              }
+
+              // Validate frame dimensions before attempting to display, so a
+              // half-negotiated format cannot crash the KMS path.
+              if (frame_->width <= 0 || frame_->height <= 0)
+              {
+                if (frameCount_ < 5)
+                {
+                  OPENAUTO_LOG(warning)
+                      << "[FFmpegDrmVideoOutput] Invalid frame dimensions: "
+                      << frame_->width << "x" << frame_->height;
+                }
+                av_frame_unref(frame_);
+                break;
+              }
+
+              if (!displayFrame(frame_) && frameCount_ < 5)
+              {
+                OPENAUTO_LOG(warning) << "[FFmpegDrmVideoOutput] Failed to display "
+                                         "frame " << frameCount_;
+              }
+
+              ++produced;
+              av_frame_unref(frame_);
+            }
+
+            return produced;
+          };
+
           while (dataSize > 0)
           {
             // Parse NAL units
@@ -1087,76 +1229,55 @@ namespace f1x
               break;
             }
 
+            // A parser that consumed nothing cannot advance this loop; it needs
+            // more input. Process any packet it emitted, then stop - otherwise
+            // the loop spins forever while holding mutex_ and blocking the ASIO
+            // strand.
+            const bool madeProgress = (parsedLen > 0);
+
             data += parsedLen;
             dataSize -= parsedLen;
 
             if (packet_->size > 0)
             {
-              // Send packet to decoder
               int ret = avcodec_send_packet(codecCtx_, packet_);
-              if (ret < 0)
+
+              // EAGAIN means the packet was NOT consumed: the decoder already
+              // holds a full frame. Drain it and retry rather than dropping the
+              // packet, which desynchronises the stream.
+              if (ret == AVERROR(EAGAIN))
               {
-                if (ret != AVERROR(EAGAIN) && ret != AVERROR_EOF)
-                {
-                  char errBuf[256];
-                  av_strerror(ret, errBuf, sizeof(errBuf));
-                  OPENAUTO_LOG(warning)
-                      << "[FFmpegDrmVideoOutput] Send packet error: " << errBuf;
-                }
-                continue;
+                drainFrames();
+                ret = avcodec_send_packet(codecCtx_, packet_);
               }
 
-              // Receive decoded frames
-              while (true)
+              if (ret == AVERROR(EAGAIN))
               {
-                ret = avcodec_receive_frame(codecCtx_, frame_);
-
-                // VPU driver negotiation phase: EAGAIN and ENOBUFS are expected during
-                // init These are NOT errors - the driver is still setting up the format
-                if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF ||
-                    ret == AVERROR(ENOBUFS) || ret == -105)
+                // Still full even after draining - drop deliberately and count it.
+                ++droppedFrames_;
+                if (droppedFrames_ == 1 || droppedFrames_ % 100 == 0)
                 {
-                  // Silently break and wait for next packet (normal behavior during
-                  // negotiation)
-                  break;
-                }
-
-                if (ret < 0)
-                {
-                  char errBuf[256];
-                  av_strerror(ret, errBuf, sizeof(errBuf));
                   OPENAUTO_LOG(warning)
-                      << "[FFmpegDrmVideoOutput] Receive frame error: " << errBuf;
-                  break;
+                      << "[FFmpegDrmVideoOutput] Decoder backpressure, dropped "
+                      << droppedFrames_ << " packet(s)";
                 }
-
-                // Validate frame dimensions before attempting to display
-                // This prevents crashes when driver hasn't fully negotiated format yet
-                if (frame_->width <= 0 || frame_->height <= 0)
-                {
-                  if (frameCount_ < 5)
-                  {
-                    OPENAUTO_LOG(warning)
-                        << "[FFmpegDrmVideoOutput] Invalid frame dimensions: "
-                        << frame_->width << "x" << frame_->height;
-                  }
-                  av_frame_unref(frame_);
-                  break;
-                }
-
-                // Display the decoded frame
-                if (!displayFrame(frame_))
-                {
-                  if (frameCount_ < 5)
-                  {
-                    OPENAUTO_LOG(warning)
-                        << "[FFmpegDrmVideoOutput] Failed to display frame "
-                        << frameCount_;
-                  }
-                }
-
-                av_frame_unref(frame_);
               }
+              else if (ret < 0 && ret != AVERROR_EOF)
+              {
+                char errBuf[256];
+                av_strerror(ret, errBuf, sizeof(errBuf));
+                OPENAUTO_LOG(warning)
+                    << "[FFmpegDrmVideoOutput] Send packet error: " << errBuf;
+              }
+              else
+              {
+                drainFrames();
+              }
+            }
+
+            if (!madeProgress)
+            {
+              break;
             }
           }
 
@@ -1177,6 +1298,20 @@ namespace f1x
           if (!frame || !drmInitialized_)
           {
             return false;
+          }
+
+          // get_format_callback() decided the real outcome; if it never saw
+          // DRM_PRIME the decode is running on the CPU even though the
+          // v4l2-request decoder was selected. Surface that once instead of
+          // silently rendering at software speed.
+          static bool warnedNoDrmPrime = false;
+          if (!warnedNoDrmPrime && usingHwAccel_ && !g_drmPrimeSelected.load())
+          {
+            warnedNoDrmPrime = true;
+            OPENAUTO_LOG(warning)
+                << "[FFmpegDrmVideoOutput] Decoder negotiated a software pixel "
+                   "format despite DRM PRIME being available - verify that "
+                   "h264_v4l2request could open the rkvdec device";
           }
 
           // Check if we have DRM Prime data (zero-copy from hardware decoder)
@@ -1210,34 +1345,49 @@ namespace f1x
               return false;
             }
 
-            // Import the DMA-BUF into a DRM framebuffer
-            uint32_t handles[4] = {0};
-            uint32_t pitches[4] = {0};
-            uint32_t offsets[4] = {0};
-            uint64_t modifiers[4] = {0};
+            // Import the DMA-BUFs into GEM handles. One AVDRMFrameDescriptor can
+            // carry several objects and each needs its own handle closed, so all
+            // of them are tracked per frame instead of keeping only the first.
+            int nbObjects = std::min(desc->nb_objects, 4);
 
-            // Map DRM objects to handles
-            for (int i = 0; i < desc->nb_objects && i < 4; i++)
+            uint32_t objectHandles[4] = {0};
+            for (int i = 0; i < nbObjects; i++)
             {
-              int ret = drmPrimeFDToHandle(drmFd_, desc->objects[i].fd, &handles[i]);
+              int ret = drmPrimeFDToHandle(drmFd_, desc->objects[i].fd,
+                                           &objectHandles[i]);
               if (ret < 0)
               {
                 OPENAUTO_LOG(warning)
                     << "[FFmpegDrmVideoOutput] Failed to get handle from FD: "
                     << strerror(errno);
+                int imported = i; // close everything imported so far
+                closeGemHandles(drmFd_, objectHandles, imported);
                 return false;
               }
             }
 
             // Set up plane parameters from layer info
             const AVDRMLayerDescriptor *layer = &desc->layers[0];
-            uint32_t drmFormat = layer->format;
-            uint32_t primaryHandle = handles[0]; // Save for cleanup
+            const uint32_t drmFormat = layer->format;
 
-            for (int i = 0; i < layer->nb_planes && i < 4; i++)
+            uint32_t planeHandles[4] = {0};
+            uint32_t pitches[4] = {0};
+            uint32_t offsets[4] = {0};
+            uint64_t modifiers[4] = {0};
+
+            int nbPlanes = std::min(layer->nb_planes, 4);
+            for (int i = 0; i < nbPlanes; i++)
             {
-              int objIdx = layer->planes[i].object_index;
-              handles[i] = handles[objIdx];
+              const int objIdx = layer->planes[i].object_index;
+              if (objIdx < 0 || objIdx >= nbObjects)
+              {
+                OPENAUTO_LOG(warning)
+                    << "[FFmpegDrmVideoOutput] Invalid DRM plane object index";
+                closeGemHandles(drmFd_, objectHandles, nbObjects);
+                return false;
+              }
+
+              planeHandles[i] = objectHandles[objIdx];
               pitches[i] = layer->planes[i].pitch;
               offsets[i] = layer->planes[i].offset;
               modifiers[i] = desc->objects[objIdx].format_modifier;
@@ -1246,23 +1396,25 @@ namespace f1x
             // Create framebuffer
             uint32_t fbId = 0;
             int ret = drmModeAddFB2WithModifiers(
-                drmFd_, frame->width, frame->height, drmFormat, handles, pitches,
+                drmFd_, frame->width, frame->height, drmFormat, planeHandles, pitches,
                 offsets, modifiers, &fbId, DRM_MODE_FB_MODIFIERS);
             if (ret < 0)
             {
               // Try without modifiers
               ret = drmModeAddFB2(drmFd_, frame->width, frame->height, drmFormat,
-                                  handles, pitches, offsets, &fbId, 0);
+                                  planeHandles, pitches, offsets, &fbId, 0);
             }
 
             if (ret < 0)
             {
-              if (frameCount_ < 5)
+              if (frameCount_ < 5 || frameCount_ % 300 == 0)
               {
                 OPENAUTO_LOG(warning)
                     << "[FFmpegDrmVideoOutput] Failed to create framebuffer: "
                     << strerror(-ret);
               }
+              // The framebuffer never took ownership of the handles.
+              closeGemHandles(drmFd_, objectHandles, nbObjects);
               return false;
             }
 
@@ -1276,12 +1428,13 @@ namespace f1x
 
             if (ret < 0)
             {
-              if (frameCount_ < 5)
+              if (frameCount_ < 5 || frameCount_ % 300 == 0)
               {
                 OPENAUTO_LOG(warning)
                     << "[FFmpegDrmVideoOutput] Failed to set plane: " << strerror(-ret);
               }
               drmModeRmFB(drmFd_, fbId);
+              closeGemHandles(drmFd_, objectHandles, nbObjects);
               return false;
             }
 
@@ -1311,23 +1464,27 @@ namespace f1x
               // Continue anyway - may cause minor artifacts
             }
 
-            // Clean up previous framebuffer (DRM layer is done with it after SetPlane)
+            // The framebuffer that was on screen until this SetPlane is now
+            // replaced: remove it and release every GEM handle it used.
             if (previousFbId_ != 0)
             {
               drmModeRmFB(drmFd_, previousFbId_);
             }
-            if (previousHandle_ != 0)
-            {
-              // Close the GEM handle to avoid leaking
-              struct drm_gem_close closeReq = {};
-              closeReq.handle = previousHandle_;
-              ioctl(drmFd_, DRM_IOCTL_GEM_CLOSE, &closeReq);
-            }
+            closeGemHandles(drmFd_, previousHandles_, previousHandleCount_);
 
             previousFbId_ = currentFbId_;
-            previousHandle_ = currentHandle_;
+            for (int i = 0; i < 4; ++i)
+            {
+              previousHandles_[i] = currentHandles_[i];
+            }
+            previousHandleCount_ = currentHandleCount_;
+
             currentFbId_ = fbId;
-            currentHandle_ = primaryHandle;
+            for (int i = 0; i < 4; ++i)
+            {
+              currentHandles_[i] = objectHandles[i];
+            }
+            currentHandleCount_ = nbObjects;
 
             if (frameCount_ < 5)
             {
@@ -1363,13 +1520,26 @@ namespace f1x
                                << frame->height;
           }
 
+          // The phone can renegotiate resolution (720p -> 1080p) on the same
+          // stream. The dumb buffer and swscale context are sized for the first
+          // frame, so they must be rebuilt when the geometry changes or
+          // sws_scale() writes past the end of the mapping.
+          if (swDumbHandle_ != 0 &&
+              (swFrameWidth_ != frame->width || swFrameHeight_ != frame->height))
+          {
+            OPENAUTO_LOG(info) << "[FFmpegDrmVideoOutput] Video geometry changed ("
+                               << swFrameWidth_ << "x" << swFrameHeight_ << " -> "
+                               << frame->width << "x" << frame->height
+                               << "), rebuilding software buffer";
+            releaseSoftwareBuffer();
+          }
+
           // Create persistent dumb buffer if not already created
           if (swDumbHandle_ == 0)
           {
-            // Calculate aligned width for Rockchip VOP requirements
-            // The VOP requires 64-byte stride alignment for DMA transfers
-            uint32_t alignedWidth = (frame->width + (RK_VOP_STRIDE_ALIGNMENT / 4) - 1) &
-                                    ~((RK_VOP_STRIDE_ALIGNMENT / 4) - 1);
+            // Round the width up so the pitch satisfies the VOP's 64-byte stride
+            // requirement (64 / 4 bytes-per-pixel = 16 pixels).
+            uint32_t alignedWidth = alignStride(frame->width, 4) / 4;
 
             struct drm_mode_create_dumb createReq = {};
             createReq.width = alignedWidth; // Use aligned width for proper stride
@@ -1441,11 +1611,20 @@ namespace f1x
                 << "[FFmpegDrmVideoOutput] Created software fallback buffer: "
                 << frame->width << "x" << frame->height << " (pitch=" << createReq.pitch
                 << ", aligned to " << RK_VOP_STRIDE_ALIGNMENT << " bytes)";
+
+            swFrameWidth_ = frame->width;
+            swFrameHeight_ = frame->height;
           }
 
-          // Create swscale context for YUV->RGB conversion if needed
-          if (swsCtx_ == nullptr)
+          // (Re)build the swscale context whenever the source format changes.
+          if (swsCtx_ == nullptr || swFrameFormat_ != frame->format)
           {
+            if (swsCtx_ != nullptr)
+            {
+              sws_freeContext(swsCtx_);
+              swsCtx_ = nullptr;
+            }
+
             swsCtx_ = sws_getContext(
                 frame->width, frame->height, (AVPixelFormat)frame->format, // Source
                 frame->width, frame->height, AV_PIX_FMT_BGRA,              // Dest (ARGB for DRM)
@@ -1456,6 +1635,7 @@ namespace f1x
                   << "[FFmpegDrmVideoOutput] Failed to create swscale context";
               return false;
             }
+            swFrameFormat_ = frame->format;
             OPENAUTO_LOG(info) << "[FFmpegDrmVideoOutput] Created swscale context for "
                                   "format conversion";
           }
@@ -1481,7 +1661,7 @@ namespace f1x
 
           if (ret < 0)
           {
-            if (frameCount_ < 5)
+            if (frameCount_ < 5 || frameCount_ % 300 == 0)
             {
               OPENAUTO_LOG(warning)
                   << "[FFmpegDrmVideoOutput] Failed to set plane (SW): "
@@ -1512,7 +1692,7 @@ namespace f1x
           isActive_.store(false);
 
           // Flush decoder
-          if (codecCtx_)
+          if (codecCtx_ && frame_)
           {
             avcodec_send_packet(codecCtx_, nullptr);
             while (avcodec_receive_frame(codecCtx_, frame_) >= 0)
@@ -1522,8 +1702,10 @@ namespace f1x
           }
 
           cleanupDecoder();
-          cleanupDrm();
+          // The cursor plane must be released while drmFd_ is still valid -
+          // cleanupDrm() sets it to -1 and leaves the cursor FB/handle behind.
           cleanupCursor();
+          cleanupDrm();
 
           OPENAUTO_LOG(info) << "[FFmpegDrmVideoOutput] Stopped. Total frames: "
                              << frameCount_;
@@ -1591,6 +1773,45 @@ namespace f1x
         }
 
         // ============================================================================
+        // releaseSoftwareBuffer() - Tear down the dumb buffer + swscale context
+        // ============================================================================
+
+        void FFmpegDrmVideoOutput::releaseSoftwareBuffer()
+        {
+          if (swDumbFbId_ != 0 && drmFd_ >= 0)
+          {
+            drmModeRmFB(drmFd_, swDumbFbId_);
+          }
+          swDumbFbId_ = 0;
+
+          if (swDumbMap_ != nullptr && swDumbSize_ > 0)
+          {
+            munmap(swDumbMap_, swDumbSize_);
+          }
+          swDumbMap_ = nullptr;
+          swDumbSize_ = 0;
+
+          if (swDumbHandle_ != 0 && drmFd_ >= 0)
+          {
+            struct drm_mode_destroy_dumb destroyReq = {};
+            destroyReq.handle = swDumbHandle_;
+            ioctl(drmFd_, DRM_IOCTL_MODE_DESTROY_DUMB, &destroyReq);
+          }
+          swDumbHandle_ = 0;
+          swDumbPitch_ = 0;
+
+          if (swsCtx_ != nullptr)
+          {
+            sws_freeContext(swsCtx_);
+            swsCtx_ = nullptr;
+          }
+
+          swFrameWidth_ = 0;
+          swFrameHeight_ = 0;
+          swFrameFormat_ = -1;
+        }
+
+        // ============================================================================
         // cleanupDrm() - Release DRM resources
         // ============================================================================
 
@@ -1613,42 +1834,11 @@ namespace f1x
           }
 
           // Clean up software fallback dumb buffer
-          if (swDumbFbId_ != 0)
-          {
-            drmModeRmFB(drmFd_, swDumbFbId_);
-            swDumbFbId_ = 0;
-          }
+          releaseSoftwareBuffer();
 
-          if (swDumbMap_ != nullptr && swDumbSize_ > 0)
-          {
-            munmap(swDumbMap_, swDumbSize_);
-            swDumbMap_ = nullptr;
-            swDumbSize_ = 0;
-          }
-
-          if (swDumbHandle_ != 0)
-          {
-            struct drm_mode_destroy_dumb destroyReq = {swDumbHandle_};
-            ioctl(drmFd_, DRM_IOCTL_MODE_DESTROY_DUMB, &destroyReq);
-            swDumbHandle_ = 0;
-          }
-
-          // Clean up GEM handles
-          if (currentHandle_ != 0)
-          {
-            struct drm_gem_close closeReq = {};
-            closeReq.handle = currentHandle_;
-            ioctl(drmFd_, DRM_IOCTL_GEM_CLOSE, &closeReq);
-            currentHandle_ = 0;
-          }
-
-          if (previousHandle_ != 0)
-          {
-            struct drm_gem_close closeReq = {};
-            closeReq.handle = previousHandle_;
-            ioctl(drmFd_, DRM_IOCTL_GEM_CLOSE, &closeReq);
-            previousHandle_ = 0;
-          }
+          // Clean up GEM handles (all objects of each frame, not just the first)
+          closeGemHandles(drmFd_, currentHandles_, currentHandleCount_);
+          closeGemHandles(drmFd_, previousHandles_, previousHandleCount_);
 
           if (currentFbId_ != 0)
           {
@@ -1664,12 +1854,19 @@ namespace f1x
 
           if (drmFd_ >= 0)
           {
-            // Only close if we own the fd (not shared from Qt)
-            if (ownsDrmFd_)
+            // Only drop master if we were the ones who acquired it. When the fd
+            // was dup'd from Qt EGLFS it shares Qt's file description, and
+            // dropping master here would break EGLFS rendering.
+            if (drmMaster_)
             {
               drmDropMaster(drmFd_);
+              drmMaster_ = false;
+            }
+
+            if (ownsDrmFd_)
+            {
               close(drmFd_);
-              OPENAUTO_LOG(debug) << "[FFmpegDrmVideoOutput] Closed owned DRM fd";
+              OPENAUTO_LOG(debug) << "[FFmpegDrmVideoOutput] Closed DRM fd";
             }
             else
             {
@@ -1745,6 +1942,15 @@ namespace f1x
           {
             OPENAUTO_LOG(warning)
                 << "[FFmpegDrmVideoOutput] Cannot init cursor - DRM not initialized";
+            return false;
+          }
+
+          // Without a cursor-type plane there is nothing to attach the sprite to;
+          // plane id 0 would make every drmModeSetPlane() call fail.
+          if (cursorPlaneId_ == 0)
+          {
+            OPENAUTO_LOG(warning)
+                << "[FFmpegDrmVideoOutput] Cannot init cursor - no cursor plane";
             return false;
           }
 
@@ -1830,6 +2036,10 @@ namespace f1x
           // Clear to transparent
           memset(cursorData, 0, createReq.size);
 
+          // The dumb buffer pitch is decided by the driver, not by our width, so
+          // index rows with the real stride instead of cursorWidth_.
+          const int cursorStride = static_cast<int>(createReq.pitch / 4);
+
           // Draw a simple arrow cursor (white with black outline)
           const uint32_t white = 0xFFFFFFFF; // ARGB: opaque white
           const uint32_t black = 0xFF000000; // ARGB: opaque black
@@ -1842,12 +2052,12 @@ namespace f1x
               if (x == 0 || x == y || y == 15)
               {
                 // Outline
-                cursorData[y * cursorWidth_ + x] = black;
+                cursorData[y * cursorStride + x] = black;
               }
               else
               {
                 // Fill
-                cursorData[y * cursorWidth_ + x] = white;
+                cursorData[y * cursorStride + x] = white;
               }
             }
           }
@@ -1858,11 +2068,11 @@ namespace f1x
             {
               if (x == 4 || x == 7 || y == 15)
               {
-                cursorData[y * cursorWidth_ + x] = black;
+                cursorData[y * cursorStride + x] = black;
               }
               else
               {
-                cursorData[y * cursorWidth_ + x] = white;
+                cursorData[y * cursorStride + x] = white;
               }
             }
           }

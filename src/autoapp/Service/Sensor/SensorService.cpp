@@ -236,15 +236,20 @@ namespace f1x::openauto::autoapp::service::sensor {
           this->sendNightData();
         }
         bool gpsDataAvailable = false;
+        // gps_read() must not run without a live GPSD session: it dereferences
+        // session state built by gps_open(), so calling it after a failed
+        // connect segfaults inside libgps (gps_sock_read).
+        if (this->gpsEnabled_) {
 #if GPSD_API_MAJOR_VERSION >= 7
-        if (gps_read (&this->gpsData_, NULL, 0) != -1) {
-          gpsDataAvailable = true;
-        }
+          if (gps_read (&this->gpsData_, NULL, 0) != -1) {
+            gpsDataAvailable = true;
+          }
 #else
-        if (gps_read (&this->gpsData_) != -1) {
-                    gpsDataAvailable = true;
-                }
+          if (gps_read (&this->gpsData_) != -1) {
+                      gpsDataAvailable = true;
+                  }
 #endif
+        }
         if ((this->gpsEnabled_) &&
             (gps_waiting(&this->gpsData_, 0)) &&
             (gpsDataAvailable == true) &&
@@ -267,7 +272,8 @@ namespace f1x::openauto::autoapp::service::sensor {
   }
 
   bool SensorService::is_file_exist(const char *fileName) {
-    OPENAUTO_LOG(info) << "[SensorService] is_file_exist()";
+    // Called from the 250 ms poll loop, so keep it at debug level.
+    OPENAUTO_LOG(debug) << "[SensorService] is_file_exist()";
     std::ifstream ifile(fileName, std::ios::in);
     return ifile.good();
   }
