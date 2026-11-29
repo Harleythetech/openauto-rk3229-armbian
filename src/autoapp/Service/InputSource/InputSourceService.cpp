@@ -70,6 +70,11 @@ namespace f1x {
 
             const auto &supportedButtonCodes = inputDevice_->getSupportedButtonCodes();
 
+            // Zero here means the phone will ignore every key. Log the count so
+            // that failure is visible without enabling debug logging.
+            OPENAUTO_LOG(info) << "[InputSourceService] advertising " << supportedButtonCodes.size()
+                               << " key codes";
+
             for (const auto &buttonCode: supportedButtonCodes) {
               inputChannel->add_keycodes_supported(buttonCode);
             }

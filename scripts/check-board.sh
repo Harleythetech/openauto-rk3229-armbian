@@ -164,6 +164,59 @@ else
 fi
 
 # --------------------------------------------------------------------------
+head2 "IR remote"
+# The stock RK322x remote is NEC. rc-core decodes it to key codes on an evdev
+# node, which Qt's EGLFS keyboard handler reads; the app then forwards those
+# keys to Android Auto. Every link is silent when broken: the remote simply
+# does nothing and no layer reports an error.
+if [ -e /dev/lirc0 ]; then
+    ok "/dev/lirc0 present (raw IR receiver)"
+else
+    warn "no /dev/lirc0 - IR receiver may be disabled in the device tree"
+fi
+
+ir_event=""
+for e in /sys/class/input/event*; do
+    [ -e "$e/device/name" ] || continue
+    if [ "$(cat "$e/device/name" 2>/dev/null)" = "gpio_ir_recv" ]; then
+        ir_event="/dev/input/$(basename "$e")"
+        break
+    fi
+done
+
+if [ -z "$ir_event" ]; then
+    bad "no gpio_ir_recv evdev node - the kernel is not exposing the remote"
+else
+    ok "IR evdev node: $ir_event"
+
+    # capabilities/key is a hex bitmap of the keys the loaded keymap can emit.
+    # All zeroes means the protocol decodes but no keymap is attached, so the
+    # remote produces no events at all.
+    caps=$(cat "/sys/class/input/$(basename "$ir_event")/device/capabilities/key" \
+        2>/dev/null || echo "")
+    if printf '%s' "$caps" | grep -q '[1-9a-f]'; then
+        ok "IR node has a decoded keymap"
+    else
+        bad "IR node has no key codes - no rc keymap loaded"
+        printf '         set linux,rc-map-name in the device tree, or load one with ir-keytable\n'
+    fi
+
+    if [ -r "$ir_event" ]; then
+        ok "$ir_event is readable by $(id -un)"
+    else
+        bad "$ir_event is not readable by $(id -un) - Qt cannot receive remote keys"
+        printf '         add the user to the "input" group and re-login\n'
+    fi
+fi
+
+protos=$(cat /sys/class/rc/rc0/protocols 2>/dev/null || echo "")
+case "$protos" in
+    *"[nec]"*) ok "rc0 decodes NEC (stock RK322x remote)" ;;
+    "")        warn "no /sys/class/rc/rc0/protocols" ;;
+    *)         warn "rc0 does not have NEC enabled: $protos" ;;
+esac
+
+# --------------------------------------------------------------------------
 head2 "Runtime library resolution"
 if [ -x "$BIN_DIR/autoapp" ]; then
     # ldd writes its diagnosis to stderr and exits non-zero when it cannot

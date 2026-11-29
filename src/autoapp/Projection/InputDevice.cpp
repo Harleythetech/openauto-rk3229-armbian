@@ -97,6 +97,12 @@ namespace f1x
                     aap_protobuf::service::media::sink::message::KeyCode buttonCode;
                     WheelDirection wheelDirection = WheelDirection::NONE;
 
+                    // info, not debug: this is the only place that proves the
+                    // remote reached the app at all, and debug is filtered out
+                    // unless an openauto-logs.ini is installed.
+                    OPENAUTO_LOG(info) << "[InputDevice] Qt key " << key->key()
+                                       << (event->type() == QEvent::KeyPress ? " press" : " release");
+
                     switch (key->key())
                     {
                     case Qt::Key_Return:
@@ -121,7 +127,33 @@ namespace f1x
                         break;
 
                     case Qt::Key_Escape:
+                    case Qt::Key_Back:
+                    case Qt::Key_Backspace:
                         buttonCode = aap_protobuf::service::media::sink::message::KeyCode::KEYCODE_BACK;
+                        break;
+
+                    case Qt::Key_Home:
+                        buttonCode = aap_protobuf::service::media::sink::message::KeyCode::KEYCODE_HOME;
+                        break;
+
+                    case Qt::Key_Menu:
+                        buttonCode = aap_protobuf::service::media::sink::message::KeyCode::KEYCODE_MENU;
+                        break;
+
+                    case Qt::Key_VolumeUp:
+                        buttonCode = aap_protobuf::service::media::sink::message::KeyCode::KEYCODE_VOLUME_UP;
+                        break;
+
+                    case Qt::Key_VolumeDown:
+                        buttonCode = aap_protobuf::service::media::sink::message::KeyCode::KEYCODE_VOLUME_DOWN;
+                        break;
+
+                    case Qt::Key_VolumeMute:
+                        buttonCode = aap_protobuf::service::media::sink::message::KeyCode::KEYCODE_VOLUME_MUTE;
+                        break;
+
+                    case Qt::Key_MediaStop:
+                        buttonCode = aap_protobuf::service::media::sink::message::KeyCode::KEYCODE_MEDIA_STOP;
                         break;
 
                     case Qt::Key_H:
@@ -182,7 +214,9 @@ namespace f1x
                         break;
 
                     default:
-                        return true;
+                        // Not an Android Auto key. Let the event continue so the
+                        // local QML UI can use it (arrow navigation, volume, ...).
+                        return false;
                     }
 
                     const auto &buttonCodes = this->getSupportedButtonCodes();
@@ -192,9 +226,13 @@ namespace f1x
                         {
                             eventHandler_->onButtonEvent({eventType, wheelDirection, buttonCode});
                         }
+
+                        return true;
                     }
 
-                    return true;
+                    // Recognised as an AA key but not offered to this phone in
+                    // service discovery. Do not consume it locally either.
+                    return false;
                 }
 
                 bool InputDevice::handleTouchEvent(QEvent *event)

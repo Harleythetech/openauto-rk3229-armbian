@@ -204,6 +204,7 @@ void Configuration::load() {
   enableTouchscreen_ = settings.value("TouchscreenEnabled", true).toBool();
   enablePlayerControl_ = settings.value("PlayerButtonControl", false).toBool();
 
+  buttonCodes_.clear();
   int size = settings.beginReadArray("Buttons");
   for (int i = 0; i < size; ++i) {
     settings.setArrayIndex(i);
@@ -213,6 +214,14 @@ void Configuration::load() {
   }
   settings.endArray();
   settings.endGroup();
+
+  // There is no UI for editing the button list and a fresh install has no
+  // openauto.ini at all, so an empty list was the normal case. Advertising no
+  // key codes makes Android Auto ignore every key event, which looks exactly
+  // like "the remote does not work".
+  if (buttonCodes_.empty()) {
+    buttonCodes_ = defaultButtonCodes();
+  }
 
   settings.beginGroup("Bluetooth");
   bluetoothAdapterType_ = static_cast<BluetoothAdapterType>(
@@ -258,7 +267,7 @@ void Configuration::reset() {
   _audioChannelEnabledGuidance = true;
   _audioChannelEnabledSystem = true;
   _audioChannelEnabledTelephony = false;
-  buttonCodes_.clear();
+  buttonCodes_ = defaultButtonCodes();
   showClock_ = false;
   showBigClock_ = false;
   oldGUI_ = false;
@@ -504,6 +513,38 @@ Configuration::ButtonCodes Configuration::getButtonCodes() const {
 
 void Configuration::setButtonCodes(const ButtonCodes &value) {
   buttonCodes_ = value;
+}
+
+// Keep this in sync with InputDevice::handleKeyEvent(): every key code listed
+// here must be reachable from a Qt key, and every Qt key handled there should
+// appear here, otherwise the press is silently dropped.
+Configuration::ButtonCodes Configuration::defaultButtonCodes() {
+  using aap_protobuf::service::media::sink::message::KeyCode;
+
+  return ButtonCodes{
+      KeyCode::KEYCODE_DPAD_UP,
+      KeyCode::KEYCODE_DPAD_DOWN,
+      KeyCode::KEYCODE_DPAD_LEFT,
+      KeyCode::KEYCODE_DPAD_RIGHT,
+      KeyCode::KEYCODE_DPAD_CENTER,
+      KeyCode::KEYCODE_BACK,
+      KeyCode::KEYCODE_HOME,
+      KeyCode::KEYCODE_MENU,
+      KeyCode::KEYCODE_MEDIA_PLAY,
+      KeyCode::KEYCODE_MEDIA_PAUSE,
+      KeyCode::KEYCODE_MEDIA_PLAY_PAUSE,
+      KeyCode::KEYCODE_MEDIA_NEXT,
+      KeyCode::KEYCODE_MEDIA_PREVIOUS,
+      KeyCode::KEYCODE_MEDIA_STOP,
+      KeyCode::KEYCODE_VOLUME_UP,
+      KeyCode::KEYCODE_VOLUME_DOWN,
+      KeyCode::KEYCODE_VOLUME_MUTE,
+      KeyCode::KEYCODE_CALL,
+      KeyCode::KEYCODE_ENDCALL,
+      KeyCode::KEYCODE_SEARCH,
+      KeyCode::KEYCODE_NAVIGATION,
+      KeyCode::KEYCODE_ROTARY_CONTROLLER,
+  };
 }
 
 BluetoothAdapterType Configuration::getBluetoothAdapterType() const {

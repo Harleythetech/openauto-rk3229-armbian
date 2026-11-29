@@ -1,0 +1,13 @@
+# Keep shell scripts and Linux config files at LF, whatever the host platform.
+# Without this, core.autocrlf=true on Windows rewrites them on checkout and the
+# board fails with "$'\r': command not found" the next time they are deployed.
+* text=auto
+
+*.sh            text eol=lf
+*.service       text eol=lf
+*.ps1           text eol=crlf
+Dockerfile*     text eol=lf
+
+# Shell scripts and configs installed on the target.
+packaging/debian/*  text eol=lf
+packaging/*.conf    text eol=lf

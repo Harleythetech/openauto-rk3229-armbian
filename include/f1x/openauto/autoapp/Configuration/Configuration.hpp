@@ -109,6 +109,11 @@ public:
   ButtonCodes getButtonCodes() const override;
   void setButtonCodes(const ButtonCodes &value) override;
 
+  // Key codes advertised to Android Auto when the INI file does not configure
+  // any. Without these the head unit reports "0 buttons" during service
+  // discovery and the phone ignores every key - including a physical remote.
+  static ButtonCodes defaultButtonCodes();
+
   BluetoothAdapterType getBluetoothAdapterType() const override;
   void setBluetoothAdapterType(BluetoothAdapterType value) override;
   std::string getBluetoothAdapterAddress() const override;

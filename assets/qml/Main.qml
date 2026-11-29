@@ -17,6 +17,9 @@ ApplicationWindow {
     title: "OpenAuto - " + width + "x" + height
     color: Theme.gradientTop
 
+    // Restored when the remote's mute key is pressed a second time.
+    property int volumeBeforeMute: 80
+
     // Load Readex Pro static fonts (variable font not supported on Qt 5.15)
     FontLoader {
         source: Theme.imgPath + "font/ReadexPro-ExtraLight.ttf"
@@ -59,6 +62,8 @@ ApplicationWindow {
 
         // Sync dock indicator whenever the active page changes
         onCurrentItemChanged: {
+            // A touch-driven page change invalidates any remote cursor.
+            bottomDock.focusIndex = -1;
             if (!currentItem)
                 return;
             switch (currentItem.objectName) {
@@ -171,6 +176,26 @@ ApplicationWindow {
             stackView.pop();
     }
 
+    // --- Remote / keyboard navigation -------------------------------------
+    // ApplicationWindow is a Window, not an Item, so Keys attached properties
+    // cannot live on it. They live on keySink below instead.
+
+    function moveDockFocus(step) {
+        var count = 5;
+        var i = bottomDock.focusIndex;
+        if (i < 0)
+            i = bottomDock.currentIndex;
+        bottomDock.focusIndex = (i + step + count) % count;
+    }
+
+    function activateDockFocus() {
+        if (bottomDock.focusIndex < 0)
+            return false;
+        bottomDock.activate(bottomDock.focusIndex);
+        bottomDock.focusIndex = -1;
+        return true;
+    }
+
     // Connection to handle backend signals
     Connections {
         target: typeof backend !== "undefined" ? backend : null
@@ -199,18 +224,79 @@ ApplicationWindow {
         }
     }
 
-    // Keyboard handling for back navigation
-    Keys.onBackPressed: {
-        if (stackView.depth > 1) {
-            stackView.pop();
-            event.accepted = true;
-        }
-    }
+    // Keyboard/remote focus sink. ApplicationWindow is a Window (not an Item),
+    // so Keys attached properties must be attached to an Item. This one fills
+    // the window, sits behind the content (z: -1) and never accepts mouse, but
+    // holds active focus so it receives every key that Android Auto did not
+    // consume (InputDevice returns false for those).
+    Item {
+        id: keySink
+        anchors.fill: parent
+        z: -1
+        focus: true
 
-    Keys.onEscapePressed: {
-        if (stackView.depth > 1) {
-            stackView.pop();
-            event.accepted = true;
+        Keys.onPressed: {
+            switch (event.key) {
+            case Qt.Key_Left:
+            case Qt.Key_Up:
+                mainWindow.moveDockFocus(-1);
+                event.accepted = true;
+                break;
+
+            case Qt.Key_Right:
+            case Qt.Key_Down:
+                mainWindow.moveDockFocus(1);
+                event.accepted = true;
+                break;
+
+            case Qt.Key_Return:
+            case Qt.Key_Enter:
+                event.accepted = mainWindow.activateDockFocus();
+                break;
+
+            case Qt.Key_Home:
+                mainWindow.showHomePage();
+                event.accepted = true;
+                break;
+
+            case Qt.Key_Menu:
+                mainWindow.showSettingsPage();
+                event.accepted = true;
+                break;
+
+            case Qt.Key_VolumeUp:
+            case Qt.Key_VolumeDown:
+            case Qt.Key_VolumeMute:
+                if (typeof backend !== "undefined") {
+                    if (event.key === Qt.Key_VolumeUp) {
+                        backend.volume = Math.min(100, backend.volume + 5);
+                    } else if (event.key === Qt.Key_VolumeDown) {
+                        backend.volume = Math.max(0, backend.volume - 5);
+                    } else if (backend.volume > 0) {
+                        mainWindow.volumeBeforeMute = backend.volume;
+                        backend.volume = 0;
+                    } else {
+                        backend.volume = mainWindow.volumeBeforeMute > 0 ? mainWindow.volumeBeforeMute : 50;
+                    }
+                    volumeOverlay.show();
+                }
+                event.accepted = true;
+                break;
+
+            case Qt.Key_Escape:
+            case Qt.Key_Back:
+                if (stackView.depth > 1) {
+                    stackView.pop();
+                } else {
+                    bottomDock.focusIndex = -1;
+                }
+                event.accepted = true;
+                break;
+
+            default:
+                event.accepted = false;
+                break;
+            }
         }
     }
 }

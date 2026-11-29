@@ -14,9 +14,22 @@ Rectangle {
     signal settingsClicked
 
     property int currentIndex: 0
+    // Remote/keyboard cursor. -1 means "no cursor": the dock just reflects the
+    // active page (currentIndex). Moving with the arrow keys turns it on.
+    property int focusIndex: -1
 
     height: Theme.dockHeight
     color: Theme.dockColor
+
+    function activate(index) {
+        switch (index) {
+        case 0: root.homeClicked(); break;
+        case 1: root.musicClicked(); break;
+        case 2: root.androidAutoClicked(); break;
+        case 3: root.volumeClicked(); break;
+        case 4: root.settingsClicked(); break;
+        }
+    }
 
     // Top border line
     Rectangle {
@@ -178,5 +191,19 @@ Rectangle {
                 onClicked: root.settingsClicked()
             }
         }
+    }
+
+    // Focus ring (only visible while navigating with a remote/keyboard).
+    // Declared last so it draws above the buttons.
+    Rectangle {
+        visible: root.focusIndex >= 0
+        x: root.focusIndex * (root.width / 5) + 4
+        y: 3
+        width: root.width / 5 - 8
+        height: root.height - 6
+        color: "transparent"
+        border.color: Theme.primaryColor
+        border.width: 2
+        radius: 6
     }
 }
