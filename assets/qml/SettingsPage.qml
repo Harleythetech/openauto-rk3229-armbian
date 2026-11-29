@@ -1110,18 +1110,315 @@ Item {
     Component {
         id: bluetoothContent
         Column {
+            id: bluetoothColumn
             spacing: Theme.spacingSmall
             width: parent.width
 
-            SettingRow {
-                label: "Status"
-                value: typeof backend !== "undefined" && backend.bluetoothConnected ? "Connected" : "Not Connected"
-                valueColor: typeof backend !== "undefined" && backend.bluetoothConnected ? Theme.successColor : Theme.textSecondary
+            // "Forget" needs two taps: removing a bond is not undoable, and
+            // the stock remote has no long-press handling.
+            property string pendingForget: ""
+            property bool unpairArmed: false
+
+            Timer {
+                id: forgetReset
+                interval: 4000
+                onTriggered: bluetoothColumn.pendingForget = ""
+            }
+
+            Timer {
+                id: unpairReset
+                interval: 4000
+                onTriggered: bluetoothColumn.unpairArmed = false
+            }
+
+            // Paired/discovered rows appear and disappear at runtime, so the
+            // remote-navigation list has to be rebuilt when that happens.
+            Connections {
+                target: backend
+                function onBluetoothChanged() {
+                    root.refreshNavItems();
+                }
+            }
+
+            function toggleConnection(device) {
+                if (typeof backend === "undefined" || !backend.bluetoothPowered)
+                    return;
+                if (device.connected)
+                    backend.disconnectBluetoothDevice(device.address);
+                else
+                    backend.connectBluetoothDevice(device.address);
+            }
+
+            Text {
+                text: "ADAPTER"
+                font.pixelSize: Theme.fontSizeXSmall
+                font.family: Theme.fontFamily
+                font.weight: Font.Medium
+                font.letterSpacing: 2
+                color: Theme.textSecondary
+            }
+
+            SettingToggle {
+                label: "Bluetooth"
+                checked: typeof backend !== "undefined" ? backend.bluetoothPowered : false
+                onToggled: function (value) {
+                    if (typeof backend !== "undefined")
+                        backend.setBluetoothPowered(value);
+                }
+            }
+
+            // The stock remote has no keyboard, so the name cycles through a
+            // short list instead of opening a text field.
+            Rectangle {
+                id: nameRow
+                property bool remoteFocus: false
+                readonly property var presets: ["OpenAuto", "OpenAuto Car", "OpenAuto Head Unit", "RK3229 Auto"]
+
+                function remoteAdjust(delta) {
+                    var list = presets;
+                    var current = (typeof backend !== "undefined") ? backend.bluetoothName : "";
+                    var idx = list.indexOf(current);
+                    if (idx < 0)
+                        idx = 0;
+                    idx = (idx + delta + list.length) % list.length;
+                    if (typeof backend !== "undefined")
+                        backend.setBluetoothAdapterName(list[idx]);
+                }
+
+                function remoteActivate() {
+                    remoteAdjust(1);
+                }
+
+                width: parent.width
+                height: 68
+                radius: 6
+                color: nameMouseArea.pressed ? Qt.rgba(1, 1, 1, 0.18)
+                       : (remoteFocus ? Qt.rgba(1, 1, 1, 0.12) : "transparent")
+                border.width: remoteFocus ? 2 : 0
+                border.color: Theme.primaryColor
+                opacity: (typeof backend !== "undefined" && backend.bluetoothPowered) ? 1.0 : 0.5
+
+                Text {
+                    anchors.left: parent.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Device Name"
+                    font.pixelSize: Theme.fontSizeSmall
+                    font.family: Theme.fontFamily
+                    font.weight: Font.Light
+                    color: Theme.textPrimary
+                }
+
+                Row {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 4
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 10
+
+                    Text {
+                        text: typeof backend !== "undefined" ? backend.bluetoothName : "OpenAuto"
+                        font.pixelSize: Theme.fontSizeSmall
+                        font.family: Theme.fontFamily
+                        font.weight: Font.Light
+                        color: Theme.textPrimary
+                    }
+
+                    Text {
+                        // Advertises that left/right (or tap) cycles the name.
+                        text: "‹ ›"
+                        font.pixelSize: Theme.fontSizeMedium
+                        color: Theme.primaryColor
+                    }
+                }
+
+                MouseArea {
+                    id: nameMouseArea
+                    anchors.fill: parent
+                    onClicked: {
+                        if (typeof backend !== "undefined" && backend.bluetoothPowered)
+                            nameRow.remoteAdjust(1);
+                    }
+                }
             }
 
             SettingRow {
-                label: "Adapter"
-                value: typeof backend !== "undefined" ? backend.bluetoothAdapter : "None"
+                label: "Adapter Address"
+                value: typeof backend !== "undefined" ? backend.bluetoothAddress : "N/A"
+            }
+
+            SettingToggle {
+                label: "Discoverable"
+                checked: typeof backend !== "undefined" ? backend.bluetoothDiscoverable : false
+                enabled: typeof backend !== "undefined" && backend.bluetoothPowered
+                opacity: enabled ? 1.0 : 0.45
+                onToggled: function (value) {
+                    if (typeof backend !== "undefined")
+                        backend.setBluetoothDiscoverable(value);
+                }
+            }
+
+            SettingToggle {
+                label: "Pairable"
+                checked: typeof backend !== "undefined" ? backend.bluetoothPairable : false
+                enabled: typeof backend !== "undefined" && backend.bluetoothPowered
+                opacity: enabled ? 1.0 : 0.45
+                onToggled: function (value) {
+                    if (typeof backend !== "undefined")
+                        backend.setBluetoothPairable(value);
+                }
+            }
+
+            // Result of the last action ("Paired with…", "Scan stopped", …).
+            Text {
+                width: parent.width
+                visible: text !== ""
+                text: typeof backend !== "undefined" ? backend.bluetoothStatusMessage : ""
+                font.pixelSize: Theme.fontSizeXSmall
+                font.family: Theme.fontFamily
+                color: Theme.textSecondary
+                elide: Text.ElideRight
+            }
+
+            Item {
+                width: 1
+                height: Theme.spacingSmall
+            }
+
+            Row {
+                width: parent.width
+                spacing: Theme.spacingSmall
+
+                Text {
+                    text: "PAIRED DEVICES"
+                    font.pixelSize: Theme.fontSizeXSmall
+                    font.family: Theme.fontFamily
+                    font.weight: Font.Medium
+                    font.letterSpacing: 2
+                    color: Theme.textSecondary
+                }
+
+                Text {
+                    text: typeof backend !== "undefined" ? "(" + backend.bluetoothPairedDevices.length + ")" : ""
+                    font.pixelSize: Theme.fontSizeXSmall
+                    font.family: Theme.fontFamily
+                    color: Theme.textSecondary
+                }
+            }
+
+            Text {
+                width: parent.width
+                visible: typeof backend !== "undefined" && backend.bluetoothPairedDevices.length === 0
+                text: (typeof backend !== "undefined" && backend.bluetoothAvailable)
+                      ? "No paired devices yet. Use Scan below."
+                      : "Bluetooth adapter not available."
+                font.pixelSize: Theme.fontSizeSmall
+                font.family: Theme.fontFamily
+                font.weight: Font.Light
+                color: Theme.textSecondary
+            }
+
+            Repeater {
+                model: typeof backend !== "undefined" ? backend.bluetoothPairedDevices : []
+
+                delegate: Rectangle {
+                    id: pairedRow
+                    property var device: modelData
+                    width: bluetoothColumn.width
+                    height: 80
+                    radius: 6
+                    color: Qt.rgba(1, 1, 1, 0.03)
+
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.leftMargin: 12
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 12
+                        height: 12
+                        radius: 6
+                        color: pairedRow.device.connected ? Theme.successColor : Theme.textSecondary
+                    }
+
+                    Column {
+                        anchors.left: parent.left
+                        anchors.leftMargin: 36
+                        anchors.right: pairedButtons.left
+                        anchors.rightMargin: 12
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 2
+
+                        Text {
+                            width: parent.width
+                            text: pairedRow.device.name
+                            font.pixelSize: Theme.fontSizeMedium
+                            font.family: Theme.fontFamily
+                            font.weight: Font.Normal
+                            color: Theme.textPrimary
+                            elide: Text.ElideRight
+                        }
+
+                        Text {
+                            width: parent.width
+                            text: pairedRow.device.address
+                            font.pixelSize: Theme.fontSizeXSmall
+                            font.family: Theme.fontFamily
+                            color: pairedRow.device.connected ? Theme.successColor : Theme.textSecondary
+                            elide: Text.ElideRight
+                        }
+                    }
+
+                    Row {
+                        id: pairedButtons
+                        anchors.right: parent.right
+                        anchors.rightMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 8
+
+                        SettingButton {
+                            width: 140
+                            height: 56
+                            label: pairedRow.device.connected ? "Disconnect" : "Connect"
+                            enabled: typeof backend !== "undefined" && backend.bluetoothPowered
+                            onClicked: bluetoothColumn.toggleConnection(pairedRow.device)
+                        }
+
+                        SettingButton {
+                            width: 140
+                            height: 56
+                            label: bluetoothColumn.pendingForget === pairedRow.device.address ? "Confirm?" : "Forget"
+                            destructive: true
+                            enabled: typeof backend !== "undefined" && backend.bluetoothPowered
+                            onClicked: {
+                                if (typeof backend === "undefined")
+                                    return;
+                                if (bluetoothColumn.pendingForget === pairedRow.device.address) {
+                                    backend.removeBluetoothDevice(pairedRow.device.address);
+                                    bluetoothColumn.pendingForget = "";
+                                } else {
+                                    bluetoothColumn.pendingForget = pairedRow.device.address;
+                                    forgetReset.restart();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            SettingButton {
+                width: 200
+                label: bluetoothColumn.unpairArmed ? "Confirm Unpair All" : "Unpair All"
+                destructive: true
+                enabled: typeof backend !== "undefined" && backend.bluetoothPowered
+                         && backend.bluetoothPairedDevices.length > 0
+                onClicked: {
+                    if (typeof backend === "undefined")
+                        return;
+                    if (bluetoothColumn.unpairArmed) {
+                        backend.unpairAll();
+                        bluetoothColumn.unpairArmed = false;
+                    } else {
+                        bluetoothColumn.unpairArmed = true;
+                        unpairReset.restart();
+                    }
+                }
             }
 
             Item {
@@ -1129,35 +1426,104 @@ Item {
                 height: Theme.spacing
             }
 
-            Rectangle {
-                property bool remoteFocus: false
-
-                function remoteActivate() {
-                    if (typeof backend !== "undefined")
-                        backend.unpairAll();
-                }
-
-                width: 180
-                height: 64
-                radius: Theme.buttonRadius
-                color: unpairMouseArea.pressed ? Qt.darker(Theme.cardColor, 1.2) : Theme.cardColor
-                border.width: remoteFocus ? 2 : 0
-                border.color: Theme.primaryColor
+            Row {
+                width: parent.width
+                spacing: Theme.spacingSmall
+                visible: typeof backend !== "undefined" && backend.bluetoothPowered
 
                 Text {
-                    anchors.centerIn: parent
-                    text: "Unpair All"
-                    font.pixelSize: Theme.fontSizeMedium
-                    color: Theme.textPrimary
+                    text: "AVAILABLE DEVICES"
+                    font.pixelSize: Theme.fontSizeXSmall
+                    font.family: Theme.fontFamily
+                    font.weight: Font.Medium
+                    font.letterSpacing: 2
+                    color: Theme.textSecondary
                 }
 
-                MouseArea {
-                    id: unpairMouseArea
-                    anchors.fill: parent
-                    onClicked: {
-                        if (typeof backend !== "undefined")
-                            backend.unpairAll();
+                Text {
+                    text: (typeof backend !== "undefined" && backend.bluetoothScanning) ? "Scanning…" : ""
+                    font.pixelSize: Theme.fontSizeXSmall
+                    font.family: Theme.fontFamily
+                    color: Theme.primaryColor
+                }
+            }
+
+            Text {
+                width: parent.width
+                visible: typeof backend !== "undefined" && backend.bluetoothPowered
+                         && backend.bluetoothScanning && backend.bluetoothDiscoveredDevices.length === 0
+                text: "Searching…"
+                font.pixelSize: Theme.fontSizeSmall
+                font.family: Theme.fontFamily
+                font.weight: Font.Light
+                color: Theme.textSecondary
+            }
+
+            Repeater {
+                model: typeof backend !== "undefined" ? backend.bluetoothDiscoveredDevices : []
+
+                delegate: Rectangle {
+                    width: bluetoothColumn.width
+                    height: 76
+                    radius: 6
+                    color: Qt.rgba(1, 1, 1, 0.03)
+
+                    Column {
+                        anchors.left: parent.left
+                        anchors.leftMargin: 12
+                        anchors.right: pairButton.left
+                        anchors.rightMargin: 12
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 2
+
+                        Text {
+                            width: parent.width
+                            text: modelData.name
+                            font.pixelSize: Theme.fontSizeMedium
+                            font.family: Theme.fontFamily
+                            font.weight: Font.Normal
+                            color: Theme.textPrimary
+                            elide: Text.ElideRight
+                        }
+
+                        Text {
+                            width: parent.width
+                            text: modelData.address
+                            font.pixelSize: Theme.fontSizeXSmall
+                            font.family: Theme.fontFamily
+                            color: Theme.textSecondary
+                            elide: Text.ElideRight
+                        }
                     }
+
+                    SettingButton {
+                        id: pairButton
+                        width: 120
+                        height: 52
+                        anchors.right: parent.right
+                        anchors.rightMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter
+                        label: "Pair"
+                        enabled: typeof backend !== "undefined" && backend.bluetoothPowered
+                        onClicked: {
+                            if (typeof backend !== "undefined")
+                                backend.pairBluetoothDevice(modelData.address);
+                        }
+                    }
+                }
+            }
+
+            SettingButton {
+                width: 240
+                label: (typeof backend !== "undefined" && backend.bluetoothScanning) ? "Stop Scan" : "Scan for Devices"
+                enabled: typeof backend !== "undefined" && backend.bluetoothPowered
+                onClicked: {
+                    if (typeof backend === "undefined")
+                        return;
+                    if (backend.bluetoothScanning)
+                        backend.stopBluetoothScan();
+                    else
+                        backend.startBluetoothScan();
                 }
             }
         }
@@ -1448,6 +1814,7 @@ Item {
         color: "transparent"
 
         Text {
+            id: rowLabel
             anchors.left: parent.left
             anchors.verticalCenter: parent.verticalCenter
             text: label
@@ -1460,6 +1827,10 @@ Item {
         Text {
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
+            // Long values (device addresses, paths) must not run under the label.
+            width: Math.max(0, parent.width - rowLabel.width - 24)
+            horizontalAlignment: Text.AlignRight
+            elide: Text.ElideRight
             text: value
             font.pixelSize: Theme.fontSizeSmall
             font.family: Theme.fontFamily
@@ -1480,13 +1851,15 @@ Item {
         // The emitted signal lets the backend update the property, which
         // notifies settingsChanged and refreshes the binding.
         function remoteActivate() {
-            toggled(!checked);
+            if (enabled)
+                toggled(!checked);
         }
 
         width: parent.width
         height: 68
-        color: toggleMouseArea.pressed ? Qt.rgba(1, 1, 1, 0.18)
-               : (remoteFocus ? Qt.rgba(1, 1, 1, 0.12) : "transparent")
+        color: !enabled ? "transparent"
+               : (toggleMouseArea.pressed ? Qt.rgba(1, 1, 1, 0.18)
+                  : (remoteFocus ? Qt.rgba(1, 1, 1, 0.12) : "transparent"))
         radius: 6
         border.width: remoteFocus ? 2 : 0
         border.color: Theme.primaryColor
@@ -1495,7 +1868,10 @@ Item {
         MouseArea {
             id: toggleMouseArea
             anchors.fill: parent
-            onClicked: toggled(!checked)
+            onClicked: {
+                if (enabled)
+                    toggled(!checked);
+            }
         }
 
         Text {
@@ -1561,6 +1937,50 @@ Item {
             id: radioMouseArea
             anchors.fill: parent
             onClicked: parent.clicked()
+        }
+    }
+
+    // Compact action button used by the Bluetooth device lists. Width is set by
+    // the call site so "Confirm Forget" can grow without clipping.
+    component SettingButton: Rectangle {
+        id: settingButton
+        property string label: ""
+        property bool destructive: false
+        property bool remoteFocus: false
+        signal clicked
+
+        function remoteActivate() {
+            if (enabled)
+                clicked();
+        }
+
+        width: Math.max(140, buttonLabel.implicitWidth + 48)
+        height: 60
+        radius: Theme.buttonRadius
+        color: !enabled ? Qt.rgba(1, 1, 1, 0.03)
+               : (buttonMouseArea.pressed ? Qt.rgba(1, 1, 1, 0.18) : Qt.rgba(1, 1, 1, 0.08))
+        border.width: remoteFocus ? 2 : 1
+        border.color: remoteFocus ? Theme.primaryColor
+                      : (destructive ? Theme.dangerColor : Qt.rgba(1, 1, 1, 0.12))
+        opacity: enabled ? 1.0 : 0.45
+
+        Text {
+            id: buttonLabel
+            anchors.centerIn: parent
+            text: settingButton.label
+            font.pixelSize: Theme.fontSizeSmall
+            font.family: Theme.fontFamily
+            font.weight: Font.Medium
+            color: settingButton.destructive ? Theme.dangerColor : Theme.textPrimary
+        }
+
+        MouseArea {
+            id: buttonMouseArea
+            anchors.fill: parent
+            onClicked: {
+                if (settingButton.enabled)
+                    settingButton.clicked();
+            }
         }
     }
 

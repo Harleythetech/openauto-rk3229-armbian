@@ -188,8 +188,15 @@ int main(int argc, char *argv[])
     qApplication.setOverrideCursor(QCursor(Qt::ArrowCursor));
   }
 
+  // Bluetooth lives inside this process: adapter setup, pairing agent, A2DP
+  // sink and the Android Auto RFCOMM service. Create it before the UI backend
+  // so the Bluetooth settings page has live state on first load.
+  auto bluetoothManager =
+      std::make_unique<autoapp::bluetooth::BluetoothManager>(configuration);
+
   // Create UI backend for QML
-  auto uiBackend = new autoapp::ui::UIBackend(configuration);
+  auto uiBackend =
+      new autoapp::ui::UIBackend(configuration, bluetoothManager.get());
 
   // Create music player and file browser
   auto audioPlayer = new autoapp::player::AudioPlayer();
@@ -236,11 +243,6 @@ int main(int argc, char *argv[])
   engine.load(url);
 
   OPENAUTO_LOG(info) << "[AutoApp] QML UI loaded successfully.";
-
-  // Bluetooth lives inside this process: adapter setup, pairing agent and the
-  // Android Auto RFCOMM service that triggers wireless projection.
-  auto bluetoothManager =
-      std::make_unique<autoapp::bluetooth::BluetoothManager>(configuration);
 
   // Create USB/WiFi Android Auto infrastructure
   aasdk::tcp::TCPWrapper tcpWrapper;

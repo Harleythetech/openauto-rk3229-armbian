@@ -81,6 +81,8 @@ const std::string Configuration::cBluetoothAdapterTypeKey =
     "Bluetooth.AdapterType";
 const std::string Configuration::cBluetoothAdapterAddressKey =
     "Bluetooth.AdapterAddress";
+const std::string Configuration::cBluetoothAdapterNameKey =
+    "Bluetooth.AdapterName";
 const std::string Configuration::cBluetoothWirelessProjectionEnabledKey =
     "Bluetooth.WirelessProjectionEnabled";
 
@@ -240,6 +242,10 @@ void Configuration::load() {
           .toInt());
   bluetoothAdapterAddress_ =
       settings.value("AdapterAddress", "").toString().toStdString();
+  bluetoothAdapterName_ =
+      settings.value("AdapterName", "OpenAuto").toString().toStdString();
+  if (bluetoothAdapterName_.empty())
+    bluetoothAdapterName_ = "OpenAuto";
   settings.endGroup();
 
   settings.beginGroup("Wireless");
@@ -272,6 +278,7 @@ void Configuration::reset() {
   enableTouchscreen_ = true;
   bluetoothAdapterType_ = BluetoothAdapterType::LOCAL;
   bluetoothAdapterAddress_ = "";
+  bluetoothAdapterName_ = "OpenAuto";
   wirelessProjectionEnabled_ = false;
   _audioChannelEnabledMedia = true;
   _audioChannelEnabledGuidance = true;
@@ -360,6 +367,8 @@ void Configuration::save() {
   settings.setValue("AdapterType", static_cast<int>(bluetoothAdapterType_));
   settings.setValue("AdapterAddress",
                     QString::fromStdString(bluetoothAdapterAddress_));
+  settings.setValue("AdapterName",
+                    QString::fromStdString(bluetoothAdapterName_));
   settings.endGroup();
 
   settings.beginGroup("Wireless");
@@ -584,6 +593,14 @@ std::string Configuration::getBluetoothAdapterAddress() const {
 
 void Configuration::setBluetoothAdapterAddress(const std::string &value) {
   bluetoothAdapterAddress_ = value;
+}
+
+std::string Configuration::getBluetoothAdapterName() const {
+  return bluetoothAdapterName_;
+}
+
+void Configuration::setBluetoothAdapterName(const std::string &value) {
+  bluetoothAdapterName_ = value;
 }
 
 bool Configuration::getWirelessProjectionEnabled() const {

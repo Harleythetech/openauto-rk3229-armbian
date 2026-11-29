@@ -26,6 +26,7 @@
 #include <QCursor>
 #include <sys/sysinfo.h>
 #include <f1x/openauto/autoapp/UI/UIBackend.hpp>
+#include <f1x/openauto/autoapp/Bluetooth/BluetoothManager.hpp>
 #include <f1x/openauto/Common/Log.hpp>
 
 namespace f1x
@@ -94,9 +95,24 @@ namespace f1x
                 }
 
                 UIBackend::UIBackend(configuration::IConfiguration::Pointer configuration,
+                                     bluetooth::BluetoothManager *bluetoothManager,
                                      QObject *parent)
-                    : QObject(parent), configuration_(std::move(configuration)), clockTimer_(new QTimer(this)), systemInfoTimer_(new QTimer(this)), currentTime_("00:00"), networkSSID_(""), networkConnectionType_("Not Connected"), wifiIP_(""), bluetoothConnected_(false), wifiConnected_(false), volume_(80), use24HourFormat_(false), timeWithSeconds_("00:00:00"), amPm_(""), freeMemory_("N/A"), usedMemory_("N/A"), cpuFrequency_("N/A"), cpuTemperature_("N/A"), cpuUsage_("N/A"), uptime_("N/A"), disconnectTimeout_(60), shutdownTimeout_(0), disableShutdown_(false), disableScreenOff_(false), debugMode_(false), hotspotEnabled_(false), bluetoothAutoPair_(false), trackTitle_(""), albumName_(""), artistName_(""), albumArtPath_(""), isPlaying_(false)
+                    : QObject(parent), configuration_(std::move(configuration)), bluetoothManager_(bluetoothManager), clockTimer_(new QTimer(this)), systemInfoTimer_(new QTimer(this)), currentTime_("00:00"), networkSSID_(""), networkConnectionType_("Not Connected"), wifiIP_(""), bluetoothConnected_(false), wifiConnected_(false), volume_(80), use24HourFormat_(false), timeWithSeconds_("00:00:00"), amPm_(""), freeMemory_("N/A"), usedMemory_("N/A"), cpuFrequency_("N/A"), cpuTemperature_("N/A"), cpuUsage_("N/A"), uptime_("N/A"), disconnectTimeout_(60), shutdownTimeout_(0), disableShutdown_(false), disableScreenOff_(false), debugMode_(false), hotspotEnabled_(false), bluetoothAutoPair_(false), trackTitle_(""), albumName_(""), artistName_(""), albumArtPath_(""), isPlaying_(false)
                 {
+                    // Live Bluetooth state feeds the same bluetoothChanged
+                    // signal the settings page uses for every other row.
+                    if (bluetoothManager_ != nullptr)
+                    {
+                        connect(bluetoothManager_, &bluetooth::BluetoothManager::adapterChanged,
+                                this, &UIBackend::bluetoothChanged);
+                        connect(bluetoothManager_, &bluetooth::BluetoothManager::devicesChanged,
+                                this, &UIBackend::bluetoothChanged);
+                        connect(bluetoothManager_, &bluetooth::BluetoothManager::scanningChanged,
+                                this, &UIBackend::bluetoothChanged);
+                        connect(bluetoothManager_, &bluetooth::BluetoothManager::statusChanged,
+                                this, &UIBackend::bluetoothChanged);
+                    }
+
                     // Clock format and debug mode live in openauto.ini so they
                     // survive a reboot (/tmp is cleared on this image).
                     if (configuration_)
@@ -209,6 +225,16 @@ namespace f1x
 
                 bool UIBackend::bluetoothConnected() const
                 {
+                    if (bluetoothManager_ != nullptr)
+                    {
+                        const QVariantList devices = bluetoothManager_->pairedDevices();
+                        for (const QVariant &value : devices)
+                        {
+                            if (value.toMap().value(QStringLiteral("connected")).toBool())
+                                return true;
+                        }
+                        return false;
+                    }
                     return bluetoothConnected_;
                 }
 
@@ -435,6 +461,61 @@ namespace f1x
                 bool UIBackend::bluetoothAutoPair() const
                 {
                     return bluetoothAutoPair_;
+                }
+
+                bool UIBackend::bluetoothAvailable() const
+                {
+                    return bluetoothManager_ != nullptr ? bluetoothManager_->isAvailable() : false;
+                }
+
+                bool UIBackend::bluetoothPowered() const
+                {
+                    return bluetoothManager_ != nullptr ? bluetoothManager_->isPowered() : false;
+                }
+
+                bool UIBackend::bluetoothDiscoverable() const
+                {
+                    return bluetoothManager_ != nullptr ? bluetoothManager_->isDiscoverable() : false;
+                }
+
+                bool UIBackend::bluetoothPairable() const
+                {
+                    return bluetoothManager_ != nullptr ? bluetoothManager_->isPairable() : false;
+                }
+
+                bool UIBackend::bluetoothScanning() const
+                {
+                    return bluetoothManager_ != nullptr ? bluetoothManager_->isScanning() : false;
+                }
+
+                QString UIBackend::bluetoothName() const
+                {
+                    if (bluetoothManager_ != nullptr)
+                        return bluetoothManager_->adapterName();
+                    return configuration_ ? QString::fromStdString(configuration_->getBluetoothAdapterName())
+                                          : QStringLiteral("OpenAuto");
+                }
+
+                QString UIBackend::bluetoothAddress() const
+                {
+                    if (bluetoothManager_ != nullptr)
+                        return bluetoothManager_->adapterAddress();
+                    return QStringLiteral("N/A");
+                }
+
+                QString UIBackend::bluetoothStatusMessage() const
+                {
+                    return bluetoothManager_ != nullptr ? bluetoothManager_->statusMessage() : QString();
+                }
+
+                QVariantList UIBackend::bluetoothPairedDevices() const
+                {
+                    return bluetoothManager_ != nullptr ? bluetoothManager_->pairedDevices() : QVariantList();
+                }
+
+                QVariantList UIBackend::bluetoothDiscoveredDevices() const
+                {
+                    return bluetoothManager_ != nullptr ? bluetoothManager_->discoveredDevices() : QVariantList();
                 }
 
                 // ========== WiFi Getters ==========
@@ -970,7 +1051,76 @@ namespace f1x
                 void UIBackend::unpairAll()
                 {
                     OPENAUTO_LOG(info) << "[UIBackend] Unpair all Bluetooth devices requested";
-                    emit requestUnpairAll();
+                    if (bluetoothManager_ != nullptr)
+                        bluetoothManager_->unpairAll();
+                    else
+                        emit requestUnpairAll();
+                }
+
+                void UIBackend::setBluetoothPowered(bool value)
+                {
+                    if (bluetoothManager_ != nullptr)
+                        bluetoothManager_->setPowered(value);
+                }
+
+                void UIBackend::setBluetoothDiscoverable(bool value)
+                {
+                    if (bluetoothManager_ != nullptr)
+                        bluetoothManager_->setDiscoverable(value);
+                }
+
+                void UIBackend::setBluetoothPairable(bool value)
+                {
+                    if (bluetoothManager_ != nullptr)
+                        bluetoothManager_->setPairable(value);
+                }
+
+                void UIBackend::setBluetoothAdapterName(const QString &value)
+                {
+                    if (bluetoothManager_ != nullptr)
+                        bluetoothManager_->setAdapterName(value);
+                }
+
+                void UIBackend::startBluetoothScan()
+                {
+                    if (bluetoothManager_ != nullptr)
+                        bluetoothManager_->startDiscovery();
+                }
+
+                void UIBackend::stopBluetoothScan()
+                {
+                    if (bluetoothManager_ != nullptr)
+                        bluetoothManager_->stopDiscovery();
+                }
+
+                void UIBackend::pairBluetoothDevice(const QString &address)
+                {
+                    if (bluetoothManager_ != nullptr)
+                        bluetoothManager_->pairDevice(address);
+                }
+
+                void UIBackend::connectBluetoothDevice(const QString &address)
+                {
+                    if (bluetoothManager_ != nullptr)
+                        bluetoothManager_->connectDevice(address);
+                }
+
+                void UIBackend::disconnectBluetoothDevice(const QString &address)
+                {
+                    if (bluetoothManager_ != nullptr)
+                        bluetoothManager_->disconnectDevice(address);
+                }
+
+                void UIBackend::removeBluetoothDevice(const QString &address)
+                {
+                    if (bluetoothManager_ != nullptr)
+                        bluetoothManager_->removeDevice(address);
+                }
+
+                void UIBackend::refreshBluetooth()
+                {
+                    if (bluetoothManager_ != nullptr)
+                        bluetoothManager_->refresh();
                 }
 
                 // ========== Music Control Methods ==========

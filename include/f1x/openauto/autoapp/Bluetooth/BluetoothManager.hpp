@@ -22,7 +22,10 @@
 #include <QBluetoothAddress>
 #include <QBluetoothLocalDevice>
 #include <QObject>
+#include <QString>
 #include <QTimer>
+#include <QVariantList>
+#include <QVariantMap>
 #include <f1x/openauto/autoapp/Bluetooth/A2dpSink.hpp>
 #include <f1x/openauto/autoapp/Bluetooth/AndroidBluetoothServer.hpp>
 #include <f1x/openauto/autoapp/Bluetooth/AndroidBluetoothService.hpp>
@@ -50,6 +53,41 @@ class BluetoothManager : public QObject {
                             QObject* parent = nullptr);
   ~BluetoothManager() override;
 
+  // Adapter state, cached from BlueZ after every refresh. The settings page
+  // binds to these through UIBackend.
+  bool isAvailable() const;
+  bool isPowered() const;
+  bool isDiscoverable() const;
+  bool isPairable() const;
+  bool isScanning() const;
+  QString adapterAddress() const;
+  QString adapterName() const;
+  QString statusMessage() const;
+
+  // Each entry: name, address, connected, trusted, icon, path.
+  QVariantList pairedDevices() const;
+  QVariantList discoveredDevices() const;
+
+ public slots:
+  void refresh();
+  void setPowered(bool powered);
+  void setDiscoverable(bool discoverable);
+  void setPairable(bool pairable);
+  void setAdapterName(const QString& name);
+  void startDiscovery();
+  void stopDiscovery();
+  void pairDevice(const QString& address);
+  void connectDevice(const QString& address);
+  void disconnectDevice(const QString& address);
+  void removeDevice(const QString& address);
+  void unpairAll();
+
+ signals:
+  void adapterChanged();
+  void devicesChanged();
+  void scanningChanged();
+  void statusChanged();
+
  private slots:
   void onHostModeStateChanged(QBluetoothLocalDevice::HostMode state);
   void onPairingFinished(const QBluetoothAddress& address,
@@ -62,6 +100,13 @@ class BluetoothManager : public QObject {
   static QString findAdapterPath();
   static bool setAdapterProperty(const QString& adapterPath, const QString& name,
                                  const QVariant& value);
+  static bool setDeviceProperty(const QString& devicePath, const QString& name,
+                                const QVariant& value);
+  QString devicePathForAddress(const QString& address) const;
+  void setStatus(const QString& message);
+  void runDeviceMethod(const QString& address, const QString& method,
+                       const QString& inProgress, const QString& successLabel,
+                       bool trustOnSuccess);
 
   configuration::IConfiguration::Pointer configuration_;
   std::unique_ptr<QBluetoothLocalDevice> localDevice_;
@@ -70,9 +115,26 @@ class BluetoothManager : public QObject {
   std::unique_ptr<AndroidBluetoothService> androidBluetoothService_;
   std::unique_ptr<AndroidBluetoothServer> androidBluetoothServer_;
   QTimer retryTimer_;
+  QTimer refreshTimer_;
+  QTimer scanTimer_;
   int attempts_ = 0;
   bool serviceStarted_ = false;
   bool wirelessProjectionEnabled_ = false;
+  // Set while the user has switched the radio off in Settings. The recovery
+  // path must not immediately power it back on.
+  bool poweredOffByUser_ = false;
+
+  QString adapterPath_;
+  QString adapterAddress_;
+  QString adapterName_;
+  QString statusMessage_;
+  QVariantList pairedDevices_;
+  QVariantList discoveredDevices_;
+  bool available_ = false;
+  bool powered_ = false;
+  bool discoverable_ = false;
+  bool pairable_ = false;
+  bool scanning_ = false;
 };
 
 }  // namespace f1x::openauto::autoapp::bluetooth

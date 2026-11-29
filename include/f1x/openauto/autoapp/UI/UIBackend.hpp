@@ -22,6 +22,7 @@
 #include <QString>
 #include <QStringList>
 #include <QTimer>
+#include <QVariantList>
 #include <memory>
 #include <f1x/openauto/autoapp/Configuration/IConfiguration.hpp>
 
@@ -31,6 +32,11 @@ namespace f1x
     {
         namespace autoapp
         {
+            namespace bluetooth
+            {
+                class BluetoothManager;
+            }
+
             namespace ui
             {
 
@@ -95,6 +101,16 @@ namespace f1x
                     // ========== Bluetooth Settings ==========
                     Q_PROPERTY(QString bluetoothAdapter READ bluetoothAdapter NOTIFY settingsChanged)
                     Q_PROPERTY(bool bluetoothAutoPair READ bluetoothAutoPair WRITE setBluetoothAutoPair NOTIFY settingsChanged)
+                    Q_PROPERTY(bool bluetoothAvailable READ bluetoothAvailable NOTIFY bluetoothChanged)
+                    Q_PROPERTY(bool bluetoothPowered READ bluetoothPowered NOTIFY bluetoothChanged)
+                    Q_PROPERTY(bool bluetoothDiscoverable READ bluetoothDiscoverable NOTIFY bluetoothChanged)
+                    Q_PROPERTY(bool bluetoothPairable READ bluetoothPairable NOTIFY bluetoothChanged)
+                    Q_PROPERTY(bool bluetoothScanning READ bluetoothScanning NOTIFY bluetoothChanged)
+                    Q_PROPERTY(QString bluetoothName READ bluetoothName NOTIFY bluetoothChanged)
+                    Q_PROPERTY(QString bluetoothAddress READ bluetoothAddress NOTIFY bluetoothChanged)
+                    Q_PROPERTY(QString bluetoothStatusMessage READ bluetoothStatusMessage NOTIFY bluetoothChanged)
+                    Q_PROPERTY(QVariantList bluetoothPairedDevices READ bluetoothPairedDevices NOTIFY bluetoothChanged)
+                    Q_PROPERTY(QVariantList bluetoothDiscoveredDevices READ bluetoothDiscoveredDevices NOTIFY bluetoothChanged)
 
                     // ========== WiFi Settings ==========
                     Q_PROPERTY(bool wirelessProjectionEnabled READ wirelessProjectionEnabled WRITE setWirelessProjectionEnabled NOTIFY settingsChanged)
@@ -130,6 +146,7 @@ namespace f1x
 
                 public:
                     explicit UIBackend(configuration::IConfiguration::Pointer configuration,
+                                       bluetooth::BluetoothManager *bluetoothManager = nullptr,
                                        QObject *parent = nullptr);
                     ~UIBackend() override;
 
@@ -184,6 +201,16 @@ namespace f1x
                     // ========== Bluetooth Getters ==========
                     QString bluetoothAdapter() const;
                     bool bluetoothAutoPair() const;
+                    bool bluetoothAvailable() const;
+                    bool bluetoothPowered() const;
+                    bool bluetoothDiscoverable() const;
+                    bool bluetoothPairable() const;
+                    bool bluetoothScanning() const;
+                    QString bluetoothName() const;
+                    QString bluetoothAddress() const;
+                    QString bluetoothStatusMessage() const;
+                    QVariantList bluetoothPairedDevices() const;
+                    QVariantList bluetoothDiscoveredDevices() const;
 
                     // ========== WiFi Getters ==========
                     bool wirelessProjectionEnabled() const;
@@ -258,6 +285,17 @@ namespace f1x
                     Q_INVOKABLE void saveSettings();
                     Q_INVOKABLE void resetSettings();
                     Q_INVOKABLE void unpairAll();
+                    Q_INVOKABLE void setBluetoothPowered(bool value);
+                    Q_INVOKABLE void setBluetoothDiscoverable(bool value);
+                    Q_INVOKABLE void setBluetoothPairable(bool value);
+                    Q_INVOKABLE void setBluetoothAdapterName(const QString &value);
+                    Q_INVOKABLE void startBluetoothScan();
+                    Q_INVOKABLE void stopBluetoothScan();
+                    Q_INVOKABLE void pairBluetoothDevice(const QString &address);
+                    Q_INVOKABLE void connectBluetoothDevice(const QString &address);
+                    Q_INVOKABLE void disconnectBluetoothDevice(const QString &address);
+                    Q_INVOKABLE void removeBluetoothDevice(const QString &address);
+                    Q_INVOKABLE void refreshBluetooth();
 
                     // ========== Music Control Methods ==========
                     Q_INVOKABLE void previousTrack();
@@ -319,6 +357,7 @@ namespace f1x
 
                 private:
                     configuration::IConfiguration::Pointer configuration_;
+                    bluetooth::BluetoothManager *bluetoothManager_;
                     QTimer *clockTimer_;
                     QTimer *systemInfoTimer_;
 
