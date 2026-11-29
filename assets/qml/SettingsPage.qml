@@ -225,7 +225,7 @@ Item {
 
             Rectangle {
                 width: parent.width
-                height: 48
+                height: 64
                 color: returnMouseArea.pressed ? Qt.rgba(1, 1, 1, 0.1) : "transparent"
 
                 Row {
@@ -268,7 +268,7 @@ Item {
 
             Item {
                 width: 1
-                height: Theme.spacingLarge
+                height: 16
             }
 
             Repeater {
@@ -276,8 +276,9 @@ Item {
 
                 Rectangle {
                     width: parent.width
-                    height: 52
-                    color: root.selectedCategory === index ? Qt.rgba(1, 1, 1, 0.1) : "transparent"
+                    height: 60
+                    color: categoryMouseArea.pressed ? Qt.rgba(1, 1, 1, 0.18)
+                           : (root.selectedCategory === index ? Qt.rgba(1, 1, 1, 0.1) : "transparent")
                     // Remote focus ring: shown while the arrow keys are driving
                     // the category sidebar instead of the settings rows.
                     border.width: root.navZone === 0 && root.selectedCategory === index ? 2 : 0
@@ -304,6 +305,7 @@ Item {
                     }
 
                     MouseArea {
+                        id: categoryMouseArea
                         anchors.fill: parent
                         onClicked: root.selectedCategory = index
                     }
@@ -326,9 +328,10 @@ Item {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.margins: Theme.spacing
-            height: 48
+            height: 56
 
             Text {
+                id: headerTitle
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.categories[root.selectedCategory]
@@ -341,6 +344,10 @@ Item {
             Text {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
+                // Keep clear of the title now that the body font is larger.
+                width: Math.max(0, parent.width - headerTitle.width - Theme.spacing)
+                horizontalAlignment: Text.AlignRight
+                elide: Text.ElideRight
                 text: {
                     var dateStr = typeof backend !== "undefined" ? backend.currentDate : "February 1, 2026";
                     var timeStr = typeof backend !== "undefined" ? backend.currentTime : "00:00";
@@ -371,9 +378,26 @@ Item {
             contentHeight: contentLoader.height
             clip: true
 
+            // There is no page cue in this layout; without a bar it is
+            // impossible to tell that a category has more rows below.
+            ScrollBar.vertical: ScrollBar {
+                width: 10
+                policy: ScrollBar.AsNeeded
+                background: Rectangle {
+                    color: "transparent"
+                }
+                contentItem: Rectangle {
+                    implicitWidth: 10
+                    radius: 5
+                    color: Theme.textSecondary
+                    opacity: 0.55
+                }
+            }
+
             Loader {
                 id: contentLoader
-                width: parent.width
+                // Leave the right-hand gutter to the scroll bar.
+                width: parent.width - 12
                 // Category contents differ in height and in which controls they
                 // contain; rebuild the remote-navigation list whenever they swap.
                 onItemChanged: root.refreshNavItems()
@@ -615,7 +639,7 @@ Item {
                 }
 
                 width: Math.min(parent.width - Theme.spacing, 400)
-                height: 40
+                height: 64
                 radius: 8
                 color: Qt.rgba(1, 1, 1, 0.1)
                 border.width: remoteFocus ? 2 : 1
@@ -660,7 +684,7 @@ Item {
                             model: typeof backend !== "undefined" ? backend.audioOutputDevices : ["Default"]
                             Rectangle {
                                 width: outputDeviceMenu.width
-                                height: 36
+                                height: 56
                                 color: odMouseArea.pressed ? Qt.rgba(1, 1, 1, 0.15) : "transparent"
                                 Text {
                                     anchors.left: parent.left
@@ -718,7 +742,7 @@ Item {
                 }
 
                 width: Math.min(parent.width - Theme.spacing, 400)
-                height: 40
+                height: 64
                 radius: 8
                 color: Qt.rgba(1, 1, 1, 0.1)
                 border.width: remoteFocus ? 2 : 1
@@ -762,7 +786,7 @@ Item {
                             model: typeof backend !== "undefined" ? backend.audioInputDevices : ["Default"]
                             Rectangle {
                                 width: inputDeviceMenu.width
-                                height: 36
+                                height: 56
                                 color: idMouseArea.pressed ? Qt.rgba(1, 1, 1, 0.15) : "transparent"
                                 Text {
                                     anchors.left: parent.left
@@ -1113,8 +1137,8 @@ Item {
                         backend.unpairAll();
                 }
 
-                width: 140
-                height: 40
+                width: 180
+                height: 64
                 radius: Theme.buttonRadius
                 color: unpairMouseArea.pressed ? Qt.darker(Theme.cardColor, 1.2) : Theme.cardColor
                 border.width: remoteFocus ? 2 : 0
@@ -1213,8 +1237,8 @@ Item {
                             backend.saveSettings();
                     }
 
-                    width: 120
-                    height: 40
+                    width: 150
+                    height: 64
                     radius: Theme.buttonRadius
                     color: saveMouseArea.pressed ? Qt.darker("#2A5F8F", 1.2) : "#2A5F8F"
                     border.width: remoteFocus ? 2 : 0
@@ -1246,8 +1270,8 @@ Item {
                             backend.resetSettings();
                     }
 
-                    width: 120
-                    height: 40
+                    width: 150
+                    height: 64
                     radius: Theme.buttonRadius
                     color: resetMouseArea.pressed ? Qt.darker("#3A3A4A", 1.2) : "#3A3A4A"
                     border.width: remoteFocus ? 2 : 0
@@ -1420,7 +1444,7 @@ Item {
         property color valueColor: Theme.textPrimary
 
         width: parent.width
-        height: 40
+        height: 64
         color: "transparent"
 
         Text {
@@ -1460,14 +1484,16 @@ Item {
         }
 
         width: parent.width
-        height: 44
-        color: remoteFocus ? Qt.rgba(1, 1, 1, 0.12) : "transparent"
+        height: 68
+        color: toggleMouseArea.pressed ? Qt.rgba(1, 1, 1, 0.18)
+               : (remoteFocus ? Qt.rgba(1, 1, 1, 0.12) : "transparent")
         radius: 6
         border.width: remoteFocus ? 2 : 0
         border.color: Theme.primaryColor
 
         // Whole-row click target (covers label + switch)
         MouseArea {
+            id: toggleMouseArea
             anchors.fill: parent
             onClicked: toggled(!checked)
         }
@@ -1484,18 +1510,19 @@ Item {
 
         Rectangle {
             anchors.right: parent.right
+            anchors.rightMargin: 4
             anchors.verticalCenter: parent.verticalCenter
-            width: 48
-            height: 26
-            radius: 13
+            width: 60
+            height: 32
+            radius: 16
             color: checked ? Theme.primaryColor : Qt.rgba(1, 1, 1, 0.2)
 
             Rectangle {
                 x: checked ? parent.width - width - 3 : 3
                 anchors.verticalCenter: parent.verticalCenter
-                width: 20
-                height: 20
-                radius: 10
+                width: 26
+                height: 26
+                radius: 13
                 color: "#FFFFFF"
             }
             // No MouseArea here — parent Rectangle handles all clicks
@@ -1512,10 +1539,11 @@ Item {
             clicked();
         }
 
-        width: radioText.width + 30
-        height: 32
-        radius: 16
-        color: checked ? Theme.primaryColor : Qt.rgba(1, 1, 1, 0.1)
+        width: radioText.width + 40
+        height: 56
+        radius: 28
+        color: checked ? (radioMouseArea.pressed ? Qt.darker(Theme.primaryColor, 1.15) : Theme.primaryColor)
+                       : Qt.rgba(1, 1, 1, radioMouseArea.pressed ? 0.22 : 0.1)
         border.width: remoteFocus ? 2 : 1
         border.color: remoteFocus ? Theme.primaryColor : (checked ? Theme.primaryColor : Qt.rgba(1, 1, 1, 0.2))
 
@@ -1530,6 +1558,7 @@ Item {
         }
 
         MouseArea {
+            id: radioMouseArea
             anchors.fill: parent
             onClicked: parent.clicked()
         }

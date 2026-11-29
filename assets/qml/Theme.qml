@@ -69,14 +69,15 @@ QtObject {
     // Typography - Readex Pro variable font
     readonly property string fontFamily: "Readex Pro"
 
-    // Font sizes (from Figma)
+    // Font sizes (from Figma, raised for a 1280x720 panel at arm's length:
+    // ~7.2 px/mm, so >=5-6 mm cap height is the floor for body text)
     readonly property int fontSizeClock: 128       // Home clock
     readonly property int fontSizeXXLarge: 96      // Fallback large
-    readonly property int fontSizeXLarge: 36       // Titles, tabs
-    readonly property int fontSizeLarge: 24        // Return button, date/time header
-    readonly property int fontSizeMedium: 20       // Album name, content
-    readonly property int fontSizeSmall: 16        // Artist, small text
-    readonly property int fontSizeXSmall: 14       // Very small text
+    readonly property int fontSizeXLarge: 40       // Titles, tabs
+    readonly property int fontSizeLarge: 28        // Return button, date/time header
+    readonly property int fontSizeMedium: 26       // Album name, content
+    readonly property int fontSizeSmall: 22        // Artist, small text
+    readonly property int fontSizeXSmall: 18       // Captions, secondary labels
 
     // Borders
     readonly property int borderWidth: 1

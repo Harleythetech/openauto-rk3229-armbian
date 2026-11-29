@@ -105,6 +105,10 @@ Item {
             font.family: Theme.fontFamily
             font.weight: Font.ExtraLight
             color: Theme.textPrimary
+            // Stay clear of the Return control on the left.
+            width: parent.width - 220
+            horizontalAlignment: Text.AlignRight
+            elide: Text.ElideRight
         }
     }
 
@@ -165,14 +169,14 @@ Item {
                     anchors.horizontalCenter: parent.horizontalCenter
                     anchors.bottomMargin: 10
                     width: parent.width - 40 // Responsive width based on parent
-                    height: 36
+                    height: 56
                     radius: 8
                     color: refreshMouseArea.pressed ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.06)
 
                     Text {
                         anchors.centerIn: parent
                         text: "Refresh"
-                        font.pixelSize: Theme.fontSizeXSmall
+                        font.pixelSize: Theme.fontSizeSmall
                         font.family: Theme.fontFamily
                         color: Theme.textSecondary
                     }
@@ -202,16 +206,30 @@ Item {
                     clip: true
                     spacing: 0
 
+                    ScrollBar.vertical: ScrollBar {
+                        width: 10
+                        policy: ScrollBar.AsNeeded
+                        background: Rectangle {
+                            color: "transparent"
+                        }
+                        contentItem: Rectangle {
+                            implicitWidth: 10
+                            radius: 5
+                            color: Theme.textSecondary
+                            opacity: 0.55
+                        }
+                    }
+
                     model: typeof fileBrowser !== "undefined" ? fileBrowser.mountedVolumes : []
 
 
                     delegate: Rectangle {
                         width: driveListView.width
-                        height: 60
+                        height: 72
                         color: {
                             if (typeof fileBrowser !== "undefined" && fileBrowser.currentVolumeName === modelData.name)
-                                return Qt.rgba(1, 1, 1, 0.08);
-                            return "transparent";
+                                return driveMouseArea.pressed ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.08);
+                            return driveMouseArea.pressed ? Qt.rgba(1, 1, 1, 0.12) : "transparent";
                         }
 
                         // Active indicator bar
@@ -264,6 +282,7 @@ Item {
                         }
 
                         MouseArea {
+                            id: driveMouseArea
                             anchors.fill: parent
                             onClicked: {
                                 if (typeof fileBrowser !== "undefined")
@@ -280,7 +299,7 @@ Item {
                     font.pixelSize: Theme.fontSizeSmall
                     font.family: Theme.fontFamily
                     font.weight: Font.Light
-                    color: Theme.textMuted
+                    color: Theme.textSecondary
                     lineHeight: 1.4
                     horizontalAlignment: Text.AlignHCenter // Ensure 2 lines are centered relative to each other
 
@@ -302,7 +321,7 @@ Item {
                 anchors.top: parent.top
                 anchors.left: parent.left
                 anchors.right: parent.right
-                height: 52
+                height: 68
 
                 Row {
                     anchors.left: parent.left
@@ -312,16 +331,16 @@ Item {
 
                     // Up button
                     Rectangle {
-                        width: 32
-                        height: 32
-                        radius: 6
+                        width: 56
+                        height: 56
+                        radius: 10
                         color: upMouseArea.pressed ? Qt.rgba(1, 1, 1, 0.15) : Qt.rgba(1, 1, 1, 0.05)
                         visible: (typeof fileBrowser !== "undefined") ? (fileBrowser.currentPath !== "") : true
 
                         Text {
                             anchors.centerIn: parent
                             text: "↑"
-                            font.pixelSize: 18
+                            font.pixelSize: 30
                             color: Theme.textPrimary
                         }
 
@@ -384,9 +403,23 @@ Item {
                 clip: true
                 model: typeof fileBrowser !== "undefined" ? fileBrowser.currentEntries : []
 
+                ScrollBar.vertical: ScrollBar {
+                    width: 10
+                    policy: ScrollBar.AsNeeded
+                    background: Rectangle {
+                        color: "transparent"
+                    }
+                    contentItem: Rectangle {
+                        implicitWidth: 10
+                        radius: 5
+                        color: Theme.textSecondary
+                        opacity: 0.55
+                    }
+                }
+
                 delegate: Rectangle {
                     width: fileListView.width
-                    height: 64
+                    height: 72
                     color: fileMouseArea.pressed ? Qt.rgba(1, 1, 1, 0.08) : "transparent"
 
                     // Bottom border
@@ -489,7 +522,7 @@ Item {
                     font.pixelSize: Theme.fontSizeMedium
                     font.family: Theme.fontFamily
                     font.weight: Font.Light
-                    color: Theme.textMuted
+                    color: Theme.textSecondary
                 }
             }
         }
