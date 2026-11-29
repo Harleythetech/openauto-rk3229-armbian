@@ -31,6 +31,7 @@
 #include <boost/log/utility/setup.hpp>
 #include <f1x/openauto/Common/Log.hpp>
 #include <f1x/openauto/autoapp/App.hpp>
+#include <f1x/openauto/autoapp/Bluetooth/BluetoothManager.hpp>
 #include <f1x/openauto/autoapp/Configuration/Configuration.hpp>
 #include <f1x/openauto/autoapp/Configuration/IConfiguration.hpp>
 #include <f1x/openauto/autoapp/Configuration/RecentAddressesList.hpp>
@@ -235,6 +236,11 @@ int main(int argc, char *argv[])
   engine.load(url);
 
   OPENAUTO_LOG(info) << "[AutoApp] QML UI loaded successfully.";
+
+  // Bluetooth lives inside this process: adapter setup, pairing agent and the
+  // Android Auto RFCOMM service that triggers wireless projection.
+  auto bluetoothManager =
+      std::make_unique<autoapp::bluetooth::BluetoothManager>(configuration);
 
   // Create USB/WiFi Android Auto infrastructure
   aasdk::tcp::TCPWrapper tcpWrapper;
