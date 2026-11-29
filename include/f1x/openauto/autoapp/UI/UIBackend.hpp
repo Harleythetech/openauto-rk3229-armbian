@@ -90,6 +90,7 @@ namespace f1x
                     // ========== Input Settings ==========
                     Q_PROPERTY(bool touchscreenEnabled READ touchscreenEnabled WRITE setTouchscreenEnabled NOTIFY settingsChanged)
                     Q_PROPERTY(bool playerButtonControl READ playerButtonControl WRITE setPlayerButtonControl NOTIFY settingsChanged)
+                    Q_PROPERTY(QStringList enabledButtonCodes READ enabledButtonCodes NOTIFY settingsChanged)
 
                     // ========== Bluetooth Settings ==========
                     Q_PROPERTY(QString bluetoothAdapter READ bluetoothAdapter NOTIFY settingsChanged)
@@ -172,6 +173,7 @@ namespace f1x
                     // ========== Input Settings Getters ==========
                     bool touchscreenEnabled() const;
                     bool playerButtonControl() const;
+                    QStringList enabledButtonCodes() const;
 
                     // ========== Bluetooth Getters ==========
                     QString bluetoothAdapter() const;
@@ -224,6 +226,7 @@ namespace f1x
                     Q_INVOKABLE void setAudioInputDevice(const QString &device);
                     Q_INVOKABLE void setTouchscreenEnabled(bool value);
                     Q_INVOKABLE void setPlayerButtonControl(bool value);
+                    Q_INVOKABLE void setButtonCodeEnabled(const QString &code, bool enabled);
                     Q_INVOKABLE void setBluetoothAutoPair(bool value);
                     Q_INVOKABLE void setWirelessProjectionEnabled(bool value);
                     Q_INVOKABLE void setHotspotEnabled(bool value);

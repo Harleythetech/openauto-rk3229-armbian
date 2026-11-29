@@ -16,6 +16,7 @@
 *  along with openauto. If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include <algorithm>
 #include <QDateTime>
 #include <QFile>
 #include <QProcess>
@@ -35,6 +36,62 @@ namespace f1x
         {
             namespace ui
             {
+
+                namespace
+                {
+                    using MediaKeyCode = aap_protobuf::service::media::sink::message::KeyCode;
+
+                    // Names are shared with SettingsPage.qml. Keep both sides in
+                    // sync when adding a code.
+                    struct ButtonCodeEntry
+                    {
+                        const char *name;
+                        MediaKeyCode code;
+                    };
+
+                    const ButtonCodeEntry kButtonCodes[] = {
+                        {"media_play", MediaKeyCode::KEYCODE_MEDIA_PLAY},
+                        {"media_pause", MediaKeyCode::KEYCODE_MEDIA_PAUSE},
+                        {"media_play_pause", MediaKeyCode::KEYCODE_MEDIA_PLAY_PAUSE},
+                        {"media_next", MediaKeyCode::KEYCODE_MEDIA_NEXT},
+                        {"media_previous", MediaKeyCode::KEYCODE_MEDIA_PREVIOUS},
+                        {"home", MediaKeyCode::KEYCODE_HOME},
+                        {"call", MediaKeyCode::KEYCODE_CALL},
+                        {"endcall", MediaKeyCode::KEYCODE_ENDCALL},
+                        {"search", MediaKeyCode::KEYCODE_SEARCH},
+                        {"navigation", MediaKeyCode::KEYCODE_NAVIGATION},
+                        {"back", MediaKeyCode::KEYCODE_BACK},
+                        {"enter", MediaKeyCode::KEYCODE_DPAD_CENTER},
+                        {"left", MediaKeyCode::KEYCODE_DPAD_LEFT},
+                        {"right", MediaKeyCode::KEYCODE_DPAD_RIGHT},
+                        {"up", MediaKeyCode::KEYCODE_DPAD_UP},
+                        {"down", MediaKeyCode::KEYCODE_DPAD_DOWN},
+                        {"rotary", MediaKeyCode::KEYCODE_ROTARY_CONTROLLER},
+                    };
+
+                    const char *buttonCodeName(MediaKeyCode code)
+                    {
+                        for (const auto &entry : kButtonCodes)
+                        {
+                            if (entry.code == code)
+                                return entry.name;
+                        }
+                        return nullptr;
+                    }
+
+                    bool buttonCodeFromName(const QString &name, MediaKeyCode &code)
+                    {
+                        for (const auto &entry : kButtonCodes)
+                        {
+                            if (name == QLatin1String(entry.name))
+                            {
+                                code = entry.code;
+                                return true;
+                            }
+                        }
+                        return false;
+                    }
+                }
 
                 UIBackend::UIBackend(configuration::IConfiguration::Pointer configuration,
                                      QObject *parent)
@@ -350,6 +407,20 @@ namespace f1x
                 bool UIBackend::playerButtonControl() const
                 {
                     return configuration_ ? configuration_->playerButtonControl() : false;
+                }
+
+                QStringList UIBackend::enabledButtonCodes() const
+                {
+                    QStringList out;
+                    if (!configuration_)
+                        return out;
+
+                    for (auto code : configuration_->getButtonCodes())
+                    {
+                        if (const char *name = buttonCodeName(code))
+                            out.append(QString::fromLatin1(name));
+                    }
+                    return out;
                 }
 
                 // ========== Bluetooth Getters ==========
@@ -703,6 +774,32 @@ namespace f1x
                     }
                 }
 
+                void UIBackend::setButtonCodeEnabled(const QString &code, bool enabled)
+                {
+                    if (!configuration_)
+                        return;
+
+                    MediaKeyCode key;
+                    if (!buttonCodeFromName(code, key))
+                        return;
+
+                    auto codes = configuration_->getButtonCodes();
+                    auto it = std::find(codes.begin(), codes.end(), key);
+                    const bool present = it != codes.end();
+
+                    if (enabled == present)
+                        return;
+
+                    if (enabled)
+                        codes.push_back(key);
+                    else
+                        codes.erase(it);
+
+                    configuration_->setButtonCodes(codes);
+                    configuration_->save();
+                    emit settingsChanged();
+                }
+
                 void UIBackend::setBluetoothAutoPair(bool value)
                 {
                     bluetoothAutoPair_ = value;
@@ -834,6 +931,9 @@ namespace f1x
                     if (configuration_)
                     {
                         configuration_->reset();
+                        // Reset only mutates the in-memory configuration; persist
+                        // it so the change survives a reboot.
+                        configuration_->save();
                         emit settingsChanged();
                     }
                 }

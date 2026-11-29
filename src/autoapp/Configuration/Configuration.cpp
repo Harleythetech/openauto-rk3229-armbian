@@ -203,6 +203,11 @@ void Configuration::load() {
   settings.beginGroup("Input");
   enableTouchscreen_ = settings.value("TouchscreenEnabled", true).toBool();
   enablePlayerControl_ = settings.value("PlayerButtonControl", false).toBool();
+  // Distinguishes "no saved list yet" (fresh install) from "the user turned
+  // every button code off". Without this, an empty list is always replaced by
+  // the defaults on the next launch.
+  const bool buttonCodesInitialised =
+      settings.value("ButtonCodesInitialized", false).toBool();
 
   buttonCodes_.clear();
   int size = settings.beginReadArray("Buttons");
@@ -219,7 +224,7 @@ void Configuration::load() {
   // openauto.ini at all, so an empty list was the normal case. Advertising no
   // key codes makes Android Auto ignore every key event, which looks exactly
   // like "the remote does not work".
-  if (buttonCodes_.empty()) {
+  if (buttonCodes_.empty() && !buttonCodesInitialised) {
     buttonCodes_ = defaultButtonCodes();
   }
 
@@ -333,6 +338,7 @@ void Configuration::save() {
   settings.beginGroup("Input");
   settings.setValue("TouchscreenEnabled", enableTouchscreen_);
   settings.setValue("PlayerButtonControl", enablePlayerControl_);
+  settings.setValue("ButtonCodesInitialized", true);
   settings.beginWriteArray("Buttons");
   for (unsigned int i = 0; i < buttonCodes_.size(); ++i) {
     settings.setArrayIndex(i);

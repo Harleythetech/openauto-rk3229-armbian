@@ -22,6 +22,10 @@ Item {
     property int navRow: 0
     property var navItems: []
 
+    // A category change swaps the content; start at its first control instead
+    // of keeping a row index that belonged to the previous category.
+    onSelectedCategoryChanged: navRow = 0
+
     function collectNav(item, out) {
         if (!item)
             return;
@@ -78,19 +82,46 @@ Item {
         }
         if (navItems.length === 0)
             return true;
-        navRow = (navRow + step + navItems.length) % navItems.length;
+        var stride = navItems[navRow].navStride || 1;
+        var target = navRow + step * stride;
+        // A grid is two columns; when the step would leave the grid, fall back
+        // to single-row movement so the list stays reachable.
+        if (stride > 1 && (target < 0 || target >= navItems.length || (navItems[target].navStride || 1) !== stride))
+            target = navRow + step;
+        navRow = (target + navItems.length) % navItems.length;
         applyNavFocus();
         ensureNavVisible(navItems[navRow]);
         return true;
     }
 
+    function navColumnOf(index) {
+        var stride = navItems[index].navStride || 1;
+        if (stride <= 1)
+            return -1;
+        var col = 0;
+        for (var i = index - 1; i >= 0 && (navItems[i].navStride || 1) === stride; --i)
+            col = (col + 1) % stride;
+        return col;
+    }
+
     function remoteLeft() {
-        if (navZone === 1 && navItems.length > 0) {
-            var item = navItems[navRow];
-            if (typeof item.remoteAdjust === "function") {
-                item.remoteAdjust(-1);
-                return true;
+        if (navZone === 1) {
+            if (navItems.length > 0) {
+                var item = navItems[navRow];
+                if (typeof item.remoteAdjust === "function") {
+                    item.remoteAdjust(-1);
+                    return true;
+                }
+                // Inside a two-column grid, Left moves to the other column first.
+                if (navColumnOf(navRow) > 0) {
+                    navRow -= 1;
+                    applyNavFocus();
+                    ensureNavVisible(navItems[navRow]);
+                    return true;
+                }
             }
+            // Also lets the sidebar be reached from categories with no
+            // focusable controls (e.g. About).
             navZone = 0;
             applyNavFocus();
         }
@@ -106,8 +137,18 @@ Item {
         }
         if (navItems.length > 0) {
             var item = navItems[navRow];
-            if (typeof item.remoteAdjust === "function")
+            if (typeof item.remoteAdjust === "function") {
                 item.remoteAdjust(1);
+                return true;
+            }
+            // Inside a two-column grid, Right moves to the other column.
+            var col = navColumnOf(navRow);
+            var stride = item.navStride || 1;
+            if (col >= 0 && col < stride - 1 && navRow + 1 < navItems.length && (navItems[navRow + 1].navStride || 1) === stride) {
+                navRow += 1;
+                applyNavFocus();
+                ensureNavVisible(navItems[navRow]);
+            }
         }
         return true;
     }
@@ -493,6 +534,7 @@ Item {
                 color: Theme.textSecondary
             }
             RemoteSlider {
+                id: screenDPISlider
                 width: parent.width - Theme.spacing * 2
                 from: 100
                 to: 300
@@ -505,6 +547,14 @@ Item {
                 onRemoteValueChanged: {
                     if (typeof backend !== "undefined")
                         backend.setScreenDPI(value);
+                }
+                // Re-sync when the value changes elsewhere (e.g. Reset), which
+                // also repairs the binding broken by the assignments above.
+                Connections {
+                    target: typeof backend !== "undefined" ? backend : null
+                    function onSettingsChanged() {
+                        screenDPISlider.value = backend.screenDPI;
+                    }
                 }
             }
         }
@@ -841,70 +891,172 @@ Item {
 
                 SettingToggle {
                     label: "Play"
+                    navStride: 2
+                    checked: typeof backend !== "undefined" && backend.enabledButtonCodes.indexOf("media_play") !== -1
+                    onToggled: function (value) {
+                        if (typeof backend !== "undefined")
+                            backend.setButtonCodeEnabled("media_play", value);
+                    }
                     Layout.fillWidth: true
                 }
                 SettingToggle {
                     label: "Pause"
+                    navStride: 2
+                    checked: typeof backend !== "undefined" && backend.enabledButtonCodes.indexOf("media_pause") !== -1
+                    onToggled: function (value) {
+                        if (typeof backend !== "undefined")
+                            backend.setButtonCodeEnabled("media_pause", value);
+                    }
                     Layout.fillWidth: true
                 }
                 SettingToggle {
                     label: "Play/Pause Toggle"
+                    navStride: 2
+                    checked: typeof backend !== "undefined" && backend.enabledButtonCodes.indexOf("media_play_pause") !== -1
+                    onToggled: function (value) {
+                        if (typeof backend !== "undefined")
+                            backend.setButtonCodeEnabled("media_play_pause", value);
+                    }
                     Layout.fillWidth: true
                 }
                 SettingToggle {
                     label: "Next Track"
+                    navStride: 2
+                    checked: typeof backend !== "undefined" && backend.enabledButtonCodes.indexOf("media_next") !== -1
+                    onToggled: function (value) {
+                        if (typeof backend !== "undefined")
+                            backend.setButtonCodeEnabled("media_next", value);
+                    }
                     Layout.fillWidth: true
                 }
                 SettingToggle {
                     label: "Previous Track"
+                    navStride: 2
+                    checked: typeof backend !== "undefined" && backend.enabledButtonCodes.indexOf("media_previous") !== -1
+                    onToggled: function (value) {
+                        if (typeof backend !== "undefined")
+                            backend.setButtonCodeEnabled("media_previous", value);
+                    }
                     Layout.fillWidth: true
                 }
                 SettingToggle {
                     label: "Home"
+                    navStride: 2
+                    checked: typeof backend !== "undefined" && backend.enabledButtonCodes.indexOf("home") !== -1
+                    onToggled: function (value) {
+                        if (typeof backend !== "undefined")
+                            backend.setButtonCodeEnabled("home", value);
+                    }
                     Layout.fillWidth: true
                 }
                 SettingToggle {
                     label: "Phone"
+                    navStride: 2
+                    checked: typeof backend !== "undefined" && backend.enabledButtonCodes.indexOf("call") !== -1
+                    onToggled: function (value) {
+                        if (typeof backend !== "undefined")
+                            backend.setButtonCodeEnabled("call", value);
+                    }
                     Layout.fillWidth: true
                 }
                 SettingToggle {
                     label: "Call End"
+                    navStride: 2
+                    checked: typeof backend !== "undefined" && backend.enabledButtonCodes.indexOf("endcall") !== -1
+                    onToggled: function (value) {
+                        if (typeof backend !== "undefined")
+                            backend.setButtonCodeEnabled("endcall", value);
+                    }
                     Layout.fillWidth: true
                 }
                 SettingToggle {
                     label: "Voice Command"
+                    navStride: 2
+                    checked: typeof backend !== "undefined" && backend.enabledButtonCodes.indexOf("search") !== -1
+                    onToggled: function (value) {
+                        if (typeof backend !== "undefined")
+                            backend.setButtonCodeEnabled("search", value);
+                    }
                     Layout.fillWidth: true
                 }
                 SettingToggle {
                     label: "Navigation"
+                    navStride: 2
+                    checked: typeof backend !== "undefined" && backend.enabledButtonCodes.indexOf("navigation") !== -1
+                    onToggled: function (value) {
+                        if (typeof backend !== "undefined")
+                            backend.setButtonCodeEnabled("navigation", value);
+                    }
                     Layout.fillWidth: true
                 }
                 SettingToggle {
                     label: "Back"
+                    navStride: 2
+                    checked: typeof backend !== "undefined" && backend.enabledButtonCodes.indexOf("back") !== -1
+                    onToggled: function (value) {
+                        if (typeof backend !== "undefined")
+                            backend.setButtonCodeEnabled("back", value);
+                    }
                     Layout.fillWidth: true
                 }
                 SettingToggle {
                     label: "Enter"
+                    navStride: 2
+                    checked: typeof backend !== "undefined" && backend.enabledButtonCodes.indexOf("enter") !== -1
+                    onToggled: function (value) {
+                        if (typeof backend !== "undefined")
+                            backend.setButtonCodeEnabled("enter", value);
+                    }
                     Layout.fillWidth: true
                 }
                 SettingToggle {
                     label: "Left"
+                    navStride: 2
+                    checked: typeof backend !== "undefined" && backend.enabledButtonCodes.indexOf("left") !== -1
+                    onToggled: function (value) {
+                        if (typeof backend !== "undefined")
+                            backend.setButtonCodeEnabled("left", value);
+                    }
                     Layout.fillWidth: true
                 }
                 SettingToggle {
                     label: "Right"
+                    navStride: 2
+                    checked: typeof backend !== "undefined" && backend.enabledButtonCodes.indexOf("right") !== -1
+                    onToggled: function (value) {
+                        if (typeof backend !== "undefined")
+                            backend.setButtonCodeEnabled("right", value);
+                    }
                     Layout.fillWidth: true
                 }
                 SettingToggle {
                     label: "Up"
+                    navStride: 2
+                    checked: typeof backend !== "undefined" && backend.enabledButtonCodes.indexOf("up") !== -1
+                    onToggled: function (value) {
+                        if (typeof backend !== "undefined")
+                            backend.setButtonCodeEnabled("up", value);
+                    }
                     Layout.fillWidth: true
                 }
                 SettingToggle {
                     label: "Down"
+                    navStride: 2
+                    checked: typeof backend !== "undefined" && backend.enabledButtonCodes.indexOf("down") !== -1
+                    onToggled: function (value) {
+                        if (typeof backend !== "undefined")
+                            backend.setButtonCodeEnabled("down", value);
+                    }
                     Layout.fillWidth: true
                 }
                 SettingToggle {
                     label: "Scroll Wheel"
+                    navStride: 2
+                    checked: typeof backend !== "undefined" && backend.enabledButtonCodes.indexOf("rotary") !== -1
+                    onToggled: function (value) {
+                        if (typeof backend !== "undefined")
+                            backend.setButtonCodeEnabled("rotary", value);
+                    }
                     Layout.fillWidth: true
                 }
             }
@@ -927,15 +1079,6 @@ Item {
             SettingRow {
                 label: "Adapter"
                 value: typeof backend !== "undefined" ? backend.bluetoothAdapter : "None"
-            }
-
-            SettingToggle {
-                label: "Auto-Pair"
-                checked: typeof backend !== "undefined" ? backend.bluetoothAutoPair : false
-                onToggled: function (value) {
-                    if (typeof backend !== "undefined")
-                        backend.setBluetoothAutoPair(value);
-                }
             }
 
             Item {
@@ -1012,14 +1155,6 @@ Item {
                         backend.setWirelessProjectionEnabled(value);
                 }
             }
-            SettingToggle {
-                label: "Enable Hotspot on Boot"
-                checked: typeof backend !== "undefined" ? backend.hotspotEnabled : false
-                onToggled: function (value) {
-                    if (typeof backend !== "undefined")
-                        backend.setHotspotEnabled(value);
-                }
-            }
         }
     }
 
@@ -1041,43 +1176,6 @@ Item {
             SettingRow {
                 label: "CPU Temperature"
                 value: typeof backend !== "undefined" ? backend.cpuTemperature : "N/A"
-            }
-
-            Item {
-                width: 1
-                height: Theme.spacing
-            }
-
-            Text {
-                text: "Timers"
-                font.pixelSize: Theme.fontSizeMedium
-                font.bold: true
-                color: Theme.textPrimary
-            }
-            SettingRow {
-                label: "Screen Off Timer (sec)"
-                value: typeof backend !== "undefined" ? backend.disconnectTimeout.toString() : "60"
-            }
-            SettingRow {
-                label: "Shutdown Timer (min)"
-                value: typeof backend !== "undefined" ? backend.shutdownTimeout.toString() : "0"
-            }
-
-            SettingToggle {
-                label: "Disable Auto Shutdown"
-                checked: typeof backend !== "undefined" ? backend.disableShutdown : false
-                onToggled: function (value) {
-                    if (typeof backend !== "undefined")
-                        backend.setDisableShutdown(value);
-                }
-            }
-            SettingToggle {
-                label: "Disable Screen Off"
-                checked: typeof backend !== "undefined" ? backend.disableScreenOff : false
-                onToggled: function (value) {
-                    if (typeof backend !== "undefined")
-                        backend.setDisableScreenOff(value);
-                }
             }
 
             Item {
@@ -1248,11 +1346,15 @@ Item {
         property string label: ""
         property bool checked: false
         property bool remoteFocus: false
+        property int navStride: 1
         signal toggled(bool value)
 
+        // Do not assign `checked` here: most call sites bind it to a backend
+        // property, and a local write would permanently break that binding.
+        // The emitted signal lets the backend update the property, which
+        // notifies settingsChanged and refreshes the binding.
         function remoteActivate() {
-            checked = !checked;
-            toggled(checked);
+            toggled(!checked);
         }
 
         width: parent.width
@@ -1265,10 +1367,7 @@ Item {
         // Whole-row click target (covers label + switch)
         MouseArea {
             anchors.fill: parent
-            onClicked: {
-                checked = !checked;
-                toggled(checked);
-            }
+            onClicked: toggled(!checked)
         }
 
         Text {
