@@ -1323,66 +1323,68 @@ Item {
                     id: pairedRow
                     property var device: modelData
                     width: bluetoothColumn.width
-                    height: 80
+                    // Info row plus two full-width buttons; sized from content so
+                    // the card stays tidy when the fonts scale.
+                    height: cardColumn.implicitHeight + 24
                     radius: 6
                     color: Qt.rgba(1, 1, 1, 0.03)
 
-                    Rectangle {
-                        anchors.left: parent.left
-                        anchors.leftMargin: 12
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 12
-                        height: 12
-                        radius: 6
-                        color: pairedRow.device.connected ? Theme.successColor : Theme.textSecondary
-                    }
-
                     Column {
+                        id: cardColumn
                         anchors.left: parent.left
-                        anchors.leftMargin: 36
-                        anchors.right: pairedButtons.left
-                        anchors.rightMargin: 12
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 2
-
-                        Text {
-                            width: parent.width
-                            text: pairedRow.device.name
-                            font.pixelSize: Theme.fontSizeMedium
-                            font.family: Theme.fontFamily
-                            font.weight: Font.Normal
-                            color: Theme.textPrimary
-                            elide: Text.ElideRight
-                        }
-
-                        Text {
-                            width: parent.width
-                            text: pairedRow.device.address
-                            font.pixelSize: Theme.fontSizeXSmall
-                            font.family: Theme.fontFamily
-                            color: pairedRow.device.connected ? Theme.successColor : Theme.textSecondary
-                            elide: Text.ElideRight
-                        }
-                    }
-
-                    Row {
-                        id: pairedButtons
                         anchors.right: parent.right
-                        anchors.rightMargin: 10
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 8
+                        anchors.top: parent.top
+                        anchors.margins: 12
+                        spacing: 10
+
+                        Row {
+                            width: parent.width
+                            spacing: 10
+
+                            Rectangle {
+                                width: 12
+                                height: 12
+                                radius: 6
+                                anchors.verticalCenter: parent.verticalCenter
+                                color: pairedRow.device.connected ? Theme.successColor : Theme.textSecondary
+                            }
+
+                            Column {
+                                width: parent.width - 22
+                                spacing: 2
+
+                                Text {
+                                    width: parent.width
+                                    text: pairedRow.device.name
+                                    font.pixelSize: Theme.fontSizeMedium
+                                    font.family: Theme.fontFamily
+                                    font.weight: Font.Normal
+                                    color: Theme.textPrimary
+                                    elide: Text.ElideRight
+                                }
+
+                                Text {
+                                    width: parent.width
+                                    text: pairedRow.device.address
+                                    font.pixelSize: Theme.fontSizeXSmall
+                                    font.family: Theme.fontFamily
+                                    color: pairedRow.device.connected ? Theme.successColor : Theme.textSecondary
+                                    elide: Text.ElideRight
+                                }
+                            }
+                        }
 
                         SettingButton {
-                            width: 140
-                            height: 56
+                            width: parent.width
+                            height: 72
                             label: pairedRow.device.connected ? "Disconnect" : "Connect"
                             enabled: typeof backend !== "undefined" && backend.bluetoothPowered
                             onClicked: bluetoothColumn.toggleConnection(pairedRow.device)
                         }
 
                         SettingButton {
-                            width: 140
-                            height: 56
+                            width: parent.width
+                            height: 72
                             label: bluetoothColumn.pendingForget === pairedRow.device.address ? "Confirm?" : "Forget"
                             destructive: true
                             enabled: typeof backend !== "undefined" && backend.bluetoothPowered
@@ -1404,6 +1406,7 @@ Item {
 
             SettingButton {
                 width: bluetoothColumn.width
+                height: 72
                 label: bluetoothColumn.unpairArmed ? "Confirm Unpair All" : "Unpair All"
                 destructive: true
                 enabled: typeof backend !== "undefined" && backend.bluetoothPowered
@@ -1834,8 +1837,8 @@ Item {
         }
     }
 
-    // Compact action button used by the Bluetooth device lists. Width is set by
-    // the call site so "Confirm Forget" can grow without clipping.
+    // Action button used by the Bluetooth page. Call sites set the width so it
+    // can span the content area; the default is already a car-sized target.
     component SettingButton: Rectangle {
         id: settingButton
         property string label: ""
@@ -1848,8 +1851,8 @@ Item {
                 clicked();
         }
 
-        width: Math.max(140, buttonLabel.implicitWidth + 48)
-        height: 60
+        width: Math.max(160, buttonLabel.implicitWidth + 48)
+        height: 72
         radius: Theme.buttonRadius
         color: !enabled ? Qt.rgba(1, 1, 1, 0.03)
                : (buttonMouseArea.pressed ? Qt.rgba(1, 1, 1, 0.18) : Qt.rgba(1, 1, 1, 0.08))
