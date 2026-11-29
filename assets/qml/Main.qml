@@ -236,6 +236,15 @@ ApplicationWindow {
         focus: true
 
         Keys.onPressed: {
+            // Give the visible page a chance to consume the key first (settings
+            // rows, sliders, lists). Pages without a remoteKey() fall through to
+            // the dock navigation below.
+            var page = stackView.currentItem;
+            if (page && typeof page.remoteKey === "function" && page.remoteKey(event)) {
+                event.accepted = true;
+                return;
+            }
+
             switch (event.key) {
             case Qt.Key_Left:
             case Qt.Key_Up:

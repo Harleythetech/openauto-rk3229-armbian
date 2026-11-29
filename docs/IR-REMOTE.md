@@ -142,14 +142,22 @@ QML dock when no AA session is running.
 When no Android Auto session is running, `InputDevice` has no event handler and
 every key reaches QML:
 
-| Key | Action |
-|---|---|
-| Left / Right / Up / Down | move the focus ring across the bottom dock |
-| Enter | activate the focused dock item |
-| Back / Escape | pop the current page |
-| Home | go to the home page |
-| Menu | open settings |
-| Vol +/− / Mute | change the local ALSA volume |
+| Key | Home / Music / File browser | Settings |
+|---|---|---|
+| Up / Down | move the focus ring across the bottom dock | move through the current category's controls, scrolling as needed |
+| Left / Right | move the focus ring across the bottom dock | step a focused slider; otherwise Left returns to the category sidebar |
+| Enter | activate the focused dock item | toggle the focused switch, pick the focused radio, press the focused button |
+| Back / Escape | pop the current page | pop back to the previous page |
+| Home | go to the home page | go to the home page |
+| Menu | open settings | open settings |
+| Vol +/− / Mute | change the local ALSA volume | change the local ALSA volume |
+
+Pages take part by defining `remoteKey(event)`; `Main.qml` calls it before its
+own dock handling and treats a `true` result as consumed. `SettingsPage` builds
+that navigation list by walking the loaded category for items exposing
+`remoteActivate()`, so a category only contains what it actually shows. The
+audio output/input dropdowns expose `remoteAdjust()` too, so Left/Right cycles
+the device list instead of opening a popup.
 
 The QML handlers live on a focus-holding `Item` in `Main.qml`. They cannot live
 on the root `ApplicationWindow`, because `Keys` is an attached property of

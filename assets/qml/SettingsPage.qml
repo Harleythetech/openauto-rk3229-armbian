@@ -14,6 +14,136 @@ Item {
     property int selectedCategory: 0
     property var categories: ["General", "Video", "Audio", "Input", "Bluetooth", "WiFi", "System", "About"]
 
+    // --- Remote / keyboard navigation -------------------------------------
+    // navZone: 0 = category sidebar, 1 = settings content.
+    // navItems is rebuilt from the loaded category so navigation follows
+    // whatever controls that category actually contains.
+    property int navZone: 1
+    property int navRow: 0
+    property var navItems: []
+
+    function collectNav(item, out) {
+        if (!item)
+            return;
+        if (typeof item.remoteActivate === "function")
+            out.push(item);
+        var kids = item.children;
+        if (!kids)
+            return;
+        for (var i = 0; i < kids.length; ++i)
+            collectNav(kids[i], out);
+    }
+
+    function refreshNavItems() {
+        var out = [];
+        collectNav(contentLoader.item, out);
+        navItems = out;
+        if (navRow >= out.length)
+            navRow = out.length - 1;
+        if (navRow < 0)
+            navRow = 0;
+        applyNavFocus();
+    }
+
+    function applyNavFocus() {
+        for (var i = 0; i < navItems.length; ++i) {
+            if (navItems[i].remoteFocus !== undefined)
+                navItems[i].remoteFocus = (navZone === 1 && i === navRow);
+        }
+    }
+
+    function ensureNavVisible(item) {
+        if (!item)
+            return;
+        var pos = item.mapToItem(contentLoader, 0, 0);
+        var top = pos.y;
+        var bottom = pos.y + item.height;
+        var viewTop = contentFlickable.contentY;
+        var viewBottom = viewTop + contentFlickable.height;
+        if (top < viewTop)
+            contentFlickable.contentY = Math.max(0, top - 8);
+        else if (bottom > viewBottom)
+            contentFlickable.contentY = Math.min(contentFlickable.contentHeight - contentFlickable.height, bottom - contentFlickable.height + 8);
+    }
+
+    function remoteMove(step) {
+        if (navZone === 0) {
+            var next = selectedCategory + step;
+            if (next < 0)
+                next = categories.length - 1;
+            else if (next >= categories.length)
+                next = 0;
+            selectedCategory = next;
+            return true;
+        }
+        if (navItems.length === 0)
+            return true;
+        navRow = (navRow + step + navItems.length) % navItems.length;
+        applyNavFocus();
+        ensureNavVisible(navItems[navRow]);
+        return true;
+    }
+
+    function remoteLeft() {
+        if (navZone === 1 && navItems.length > 0) {
+            var item = navItems[navRow];
+            if (typeof item.remoteAdjust === "function") {
+                item.remoteAdjust(-1);
+                return true;
+            }
+            navZone = 0;
+            applyNavFocus();
+        }
+        return true;
+    }
+
+    function remoteRight() {
+        if (navZone === 0) {
+            navZone = 1;
+            applyNavFocus();
+            ensureNavVisible(navItems[navRow]);
+            return true;
+        }
+        if (navItems.length > 0) {
+            var item = navItems[navRow];
+            if (typeof item.remoteAdjust === "function")
+                item.remoteAdjust(1);
+        }
+        return true;
+    }
+
+    function remoteActivate() {
+        if (navZone === 0) {
+            navZone = 1;
+            applyNavFocus();
+            ensureNavVisible(navItems[navRow]);
+            return true;
+        }
+        if (navItems.length > 0)
+            navItems[navRow].remoteActivate();
+        return true;
+    }
+
+    // Returns false for keys this page does not handle (volume, Home, Back),
+    // so Main.qml can fall through to its global handling.
+    function remoteKey(event) {
+        switch (event.key) {
+        case Qt.Key_Up:
+            return remoteMove(-1);
+        case Qt.Key_Down:
+            return remoteMove(1);
+        case Qt.Key_Left:
+            return remoteLeft();
+        case Qt.Key_Right:
+            return remoteRight();
+        case Qt.Key_Return:
+        case Qt.Key_Enter:
+            return remoteActivate();
+        default:
+            return false;
+        }
+    }
+
     Rectangle {
         anchors.fill: parent
         color: Theme.settingsBackground
@@ -95,6 +225,10 @@ Item {
                     width: parent.width
                     height: 52
                     color: root.selectedCategory === index ? Qt.rgba(1, 1, 1, 0.1) : "transparent"
+                    // Remote focus ring: shown while the arrow keys are driving
+                    // the category sidebar instead of the settings rows.
+                    border.width: root.navZone === 0 && root.selectedCategory === index ? 2 : 0
+                    border.color: Theme.primaryColor
 
                     Rectangle {
                         anchors.left: parent.left
@@ -184,6 +318,9 @@ Item {
             Loader {
                 id: contentLoader
                 width: parent.width
+                // Category contents differ in height and in which controls they
+                // contain; rebuild the remote-navigation list whenever they swap.
+                onItemChanged: root.refreshNavItems()
                 sourceComponent: {
                     switch (root.selectedCategory) {
                     case 0:
@@ -355,13 +492,17 @@ Item {
                 font.pixelSize: Theme.fontSizeSmall
                 color: Theme.textSecondary
             }
-            Slider {
+            RemoteSlider {
                 width: parent.width - Theme.spacing * 2
                 from: 100
                 to: 300
                 stepSize: 10
                 value: typeof backend !== "undefined" ? backend.screenDPI : 160
                 onMoved: {
+                    if (typeof backend !== "undefined")
+                        backend.setScreenDPI(value);
+                }
+                onRemoteValueChanged: {
                     if (typeof backend !== "undefined")
                         backend.setScreenDPI(value);
                 }
@@ -383,12 +524,33 @@ Item {
                 color: Theme.textSecondary
             }
             Rectangle {
+                property bool remoteFocus: false
+
+                // A popup is awkward with a d-pad, so Left/Right steps through
+                // the device list in place.
+                function remoteAdjust(delta) {
+                    if (typeof backend === "undefined")
+                        return;
+                    var list = backend.audioOutputDevices;
+                    if (!list || list.length === 0)
+                        return;
+                    var i = list.indexOf(backend.audioOutputDevice);
+                    if (i < 0)
+                        i = 0;
+                    i = (i + delta + list.length) % list.length;
+                    backend.setAudioOutputDevice(list[i]);
+                }
+
+                function remoteActivate() {
+                    remoteAdjust(1);
+                }
+
                 width: Math.min(parent.width - Theme.spacing, 400)
                 height: 40
                 radius: 8
                 color: Qt.rgba(1, 1, 1, 0.1)
-                border.width: 1
-                border.color: Qt.rgba(1, 1, 1, 0.2)
+                border.width: remoteFocus ? 2 : 1
+                border.color: remoteFocus ? Theme.primaryColor : Qt.rgba(1, 1, 1, 0.2)
 
                 Text {
                     anchors.left: parent.left
@@ -467,12 +629,31 @@ Item {
                 color: Theme.textSecondary
             }
             Rectangle {
+                property bool remoteFocus: false
+
+                function remoteAdjust(delta) {
+                    if (typeof backend === "undefined")
+                        return;
+                    var list = backend.audioInputDevices;
+                    if (!list || list.length === 0)
+                        return;
+                    var i = list.indexOf(backend.audioInputDevice);
+                    if (i < 0)
+                        i = 0;
+                    i = (i + delta + list.length) % list.length;
+                    backend.setAudioInputDevice(list[i]);
+                }
+
+                function remoteActivate() {
+                    remoteAdjust(1);
+                }
+
                 width: Math.min(parent.width - Theme.spacing, 400)
                 height: 40
                 radius: 8
                 color: Qt.rgba(1, 1, 1, 0.1)
-                border.width: 1
-                border.color: Qt.rgba(1, 1, 1, 0.2)
+                border.width: remoteFocus ? 2 : 1
+                border.color: remoteFocus ? Theme.primaryColor : Qt.rgba(1, 1, 1, 0.2)
 
                 Text {
                     anchors.left: parent.left
@@ -549,7 +730,7 @@ Item {
                 font.family: Theme.fontFamily
                 color: Theme.textSecondary
             }
-            Slider {
+            RemoteSlider {
                 id: volumeSliderSetting
                 width: Math.min(parent.width - Theme.spacing * 2, 400)
                 from: 0
@@ -559,6 +740,11 @@ Item {
                 // onMoved fires only on user interaction; onValueChanged would
                 // also fire during initial binding evaluation.
                 onMoved: {
+                    if (typeof backend !== "undefined")
+                        backend.setVolume(Math.round(value));
+                }
+                // Left/Right on the remote drive the slider without a drag.
+                onRemoteValueChanged: {
                     if (typeof backend !== "undefined")
                         backend.setVolume(Math.round(value));
                 }
@@ -758,10 +944,19 @@ Item {
             }
 
             Rectangle {
+                property bool remoteFocus: false
+
+                function remoteActivate() {
+                    if (typeof backend !== "undefined")
+                        backend.unpairAll();
+                }
+
                 width: 140
                 height: 40
                 radius: Theme.buttonRadius
                 color: unpairMouseArea.pressed ? Qt.darker(Theme.cardColor, 1.2) : Theme.cardColor
+                border.width: remoteFocus ? 2 : 0
+                border.color: Theme.primaryColor
 
                 Text {
                     anchors.centerIn: parent
@@ -894,10 +1089,19 @@ Item {
                 spacing: Theme.spacing
 
                 Rectangle {
+                    property bool remoteFocus: false
+
+                    function remoteActivate() {
+                        if (typeof backend !== "undefined")
+                            backend.saveSettings();
+                    }
+
                     width: 120
                     height: 40
                     radius: Theme.buttonRadius
                     color: saveMouseArea.pressed ? Qt.darker("#2A5F8F", 1.2) : "#2A5F8F"
+                    border.width: remoteFocus ? 2 : 0
+                    border.color: Theme.primaryColor
 
                     Text {
                         anchors.centerIn: parent
@@ -918,10 +1122,19 @@ Item {
                 }
 
                 Rectangle {
+                    property bool remoteFocus: false
+
+                    function remoteActivate() {
+                        if (typeof backend !== "undefined")
+                            backend.resetSettings();
+                    }
+
                     width: 120
                     height: 40
                     radius: Theme.buttonRadius
                     color: resetMouseArea.pressed ? Qt.darker("#3A3A4A", 1.2) : "#3A3A4A"
+                    border.width: remoteFocus ? 2 : 0
+                    border.color: Theme.primaryColor
 
                     Text {
                         anchors.centerIn: parent
@@ -1034,11 +1247,20 @@ Item {
     component SettingToggle: Rectangle {
         property string label: ""
         property bool checked: false
+        property bool remoteFocus: false
         signal toggled(bool value)
+
+        function remoteActivate() {
+            checked = !checked;
+            toggled(checked);
+        }
 
         width: parent.width
         height: 44
-        color: "transparent"
+        color: remoteFocus ? Qt.rgba(1, 1, 1, 0.12) : "transparent"
+        radius: 6
+        border.width: remoteFocus ? 2 : 0
+        border.color: Theme.primaryColor
 
         // Whole-row click target (covers label + switch)
         MouseArea {
@@ -1082,14 +1304,19 @@ Item {
     component SettingRadio: Rectangle {
         property string text: ""
         property bool checked: false
+        property bool remoteFocus: false
         signal clicked
+
+        function remoteActivate() {
+            clicked();
+        }
 
         width: radioText.width + 30
         height: 32
         radius: 16
         color: checked ? Theme.primaryColor : Qt.rgba(1, 1, 1, 0.1)
-        border.width: 1
-        border.color: checked ? Theme.primaryColor : Qt.rgba(1, 1, 1, 0.2)
+        border.width: remoteFocus ? 2 : 1
+        border.color: remoteFocus ? Theme.primaryColor : (checked ? Theme.primaryColor : Qt.rgba(1, 1, 1, 0.2))
 
         Text {
             id: radioText
@@ -1104,6 +1331,37 @@ Item {
         MouseArea {
             anchors.fill: parent
             onClicked: parent.clicked()
+        }
+    }
+
+    // Slider the remote can drive with Left/Right. Assigning `value` from QML
+    // does not emit Slider.moved, so remote changes are reported separately and
+    // the call sites keep onMoved for pointer drags.
+    component RemoteSlider: Slider {
+        id: remoteSlider
+        property bool remoteFocus: false
+        signal remoteValueChanged(real value)
+
+        function remoteAdjust(delta) {
+            var step = remoteSlider.stepSize > 0 ? remoteSlider.stepSize : 1;
+            var next = Math.max(remoteSlider.from, Math.min(remoteSlider.to, remoteSlider.value + delta * step));
+            if (next !== remoteSlider.value) {
+                remoteSlider.value = next;
+                remoteSlider.remoteValueChanged(next);
+            }
+        }
+
+        function remoteActivate() {
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: -6
+            radius: 8
+            color: "transparent"
+            border.width: 2
+            border.color: Theme.primaryColor
+            visible: remoteSlider.remoteFocus
         }
     }
 }
