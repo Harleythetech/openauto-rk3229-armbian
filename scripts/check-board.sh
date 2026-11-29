@@ -208,6 +208,18 @@ else
         bad "$ir_event is not readable by $(id -un) - Qt cannot receive remote keys"
         printf '         add the user to the "input" group and re-login\n'
     fi
+
+    # rc-core devices carry INPUT_PROP_POINTING_STICK, so udev's input_id tags
+    # them as pointers only. libinput (Qt eglfs) then drops every key with
+    # "missing capability CAP_KEYBOARD" even though the kernel decodes them.
+    ir_props=$(udevadm info -q property -n "$ir_event" 2>/dev/null || echo "")
+    if printf '%s' "$ir_props" | grep -q '^ID_INPUT_KEYBOARD=1'; then
+        ok "$ir_event is tagged as a keyboard"
+    else
+        bad "$ir_event is not tagged as a keyboard - libinput drops its keys"
+        printf '         install /etc/udev/rules.d/99-ir-receiver-keyboard.rules, then:\n'
+        printf '         sudo udevadm control --reload && sudo udevadm trigger -c change -s input\n'
+    fi
 fi
 
 # The stock remote uses NEC address 0x01, which the kernel's rc-rk322x-tvbox

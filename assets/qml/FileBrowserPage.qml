@@ -468,11 +468,13 @@ Item {
                 }
             }
 
-            // Empty state
+            // Empty state — shown when no entries are loaded yet
             Column {
                 anchors.centerIn: parent
                 spacing: 12
-                visible: typeof fileBrowser === "undefined" || fileBrowser.currentEntries.length === 0
+                // fileBrowser is always defined (context property), so only
+                // check whether the entry list is empty.
+                visible: typeof fileBrowser !== "undefined" && fileBrowser.currentEntries.length === 0
 
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter

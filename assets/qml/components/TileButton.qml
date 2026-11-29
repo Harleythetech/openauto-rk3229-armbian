@@ -1,6 +1,5 @@
 import QtQuick 2.15
 import QtQuick.Controls 2.15
-import QtGraphicalEffects 1.15
 import ".."
 
 // TileButton - Large touch-friendly button with icon and label
@@ -13,7 +12,6 @@ Rectangle {
     property string iconSource: ""
     property string label: ""
     property color buttonColor: Theme.cardColor
-    property color iconColor: Theme.textPrimary
 
     signal clicked()
 
@@ -28,26 +26,14 @@ Rectangle {
         anchors.centerIn: parent
         spacing: Theme.spacingSmall
 
-        // Icon with ColorOverlay for tinting
-        Item {
+        // Icon (plain Image — no QtGraphicalEffects dependency)
+        Image {
             anchors.horizontalCenter: parent.horizontalCenter
             width: Theme.iconSize
             height: Theme.iconSize
+            source: root.iconSource
+            fillMode: Image.PreserveAspectFit
             visible: root.iconSource !== ""
-
-            Image {
-                id: iconImage
-                anchors.fill: parent
-                source: root.iconSource
-                fillMode: Image.PreserveAspectFit
-                visible: false
-            }
-
-            ColorOverlay {
-                anchors.fill: iconImage
-                source: iconImage
-                color: root.iconColor
-            }
         }
 
         // Fallback icon placeholder if no source

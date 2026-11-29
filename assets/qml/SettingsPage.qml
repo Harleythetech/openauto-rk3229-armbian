@@ -550,14 +550,25 @@ Item {
                 color: Theme.textSecondary
             }
             Slider {
+                id: volumeSliderSetting
                 width: Math.min(parent.width - Theme.spacing * 2, 400)
                 from: 0
                 to: 100
                 stepSize: 1
                 value: typeof backend !== "undefined" ? backend.volume : 80
-                onValueChanged: {
+                // onMoved fires only on user interaction; onValueChanged would
+                // also fire during initial binding evaluation.
+                onMoved: {
                     if (typeof backend !== "undefined")
-                        backend.setVolume(value);
+                        backend.setVolume(Math.round(value));
+                }
+                // Keep the visual in sync when volume is changed elsewhere
+                // (dock button, remote keys, overlay slider).
+                Connections {
+                    target: typeof backend !== "undefined" ? backend : null
+                    function onVolumeChanged() {
+                        volumeSliderSetting.value = backend.volume;
+                    }
                 }
             }
 
@@ -1029,6 +1040,15 @@ Item {
         height: 44
         color: "transparent"
 
+        // Whole-row click target (covers label + switch)
+        MouseArea {
+            anchors.fill: parent
+            onClicked: {
+                checked = !checked;
+                toggled(checked);
+            }
+        }
+
         Text {
             anchors.left: parent.left
             anchors.verticalCenter: parent.verticalCenter
@@ -1055,14 +1075,7 @@ Item {
                 radius: 10
                 color: "#FFFFFF"
             }
-
-            MouseArea {
-                anchors.fill: parent
-                onClicked: {
-                    checked = !checked;
-                    toggled(checked);
-                }
-            }
+            // No MouseArea here — parent Rectangle handles all clicks
         }
     }
 

@@ -1,0 +1,15 @@
+# Treat the RK322x IR receiver as a keyboard so the Qt eglfs libinput backend
+# delivers its key events.
+#
+# The rc-core input device carries INPUT_PROP_POINTING_STICK (PROP=0x20), so
+# udev's input_id classifies it as a pointing stick and never sets
+# ID_INPUT_KEY/ID_INPUT_KEYBOARD. libinput then opens it as a pointer only and
+# throws away every decoded key with:
+#
+#   libinput bug: Event for missing capability CAP_KEYBOARD on device "gpio_ir_recv"
+#
+# rc-core only populates the key bitmap when a keymap is loaded, so the tags
+# input_id derives from it also disappear whenever the keymap is (re)applied
+# with `ir-keytable -a`, leaving the remote dead until the next reboot. Setting
+# the tags here makes them independent of the keymap state.
+ACTION=="add|change", SUBSYSTEM=="input", ENV{ID_PATH}=="platform-ir-receiver", ENV{ID_INPUT_KEY}="1", ENV{ID_INPUT_KEYBOARD}="1"

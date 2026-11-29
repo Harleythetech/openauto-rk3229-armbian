@@ -127,9 +127,20 @@ if ! grep -q 'rk322x-01.toml' /etc/rc_maps.cfg 2>/dev/null; then
     printf 'gpio_ir_recv\t*\trk322x-01.toml\n' >> /etc/rc_maps.cfg
     echo "   added rk322x-01 keymap to /etc/rc_maps.cfg"
 fi
+# rc-core input devices carry INPUT_PROP_POINTING_STICK, so udev never tags the
+# receiver as a keyboard and libinput silently drops every key. This rule forces
+# the tags, which also keeps them intact when ir-keytable reloads the keymap.
+if [ -f "$STAGE/99-ir-receiver-keyboard.rules" ]; then
+    install -m 0644 "$STAGE/99-ir-receiver-keyboard.rules" \
+        /etc/udev/rules.d/99-ir-receiver-keyboard.rules
+    udevadm control --reload
+fi
 if [ -d /sys/class/rc/rc0 ]; then
     ir-keytable -a /etc/rc_maps.cfg -s rc0 >/dev/null 2>&1 || \
         echo "   warning: could not apply the IR keymap now (it will load on next boot)"
+    # Re-run input_id after the keymap is in place, then apply the rule above.
+    udevadm trigger --action=change --subsystem-match=input >/dev/null 2>&1 || true
+    udevadm settle --timeout=10 >/dev/null 2>&1 || true
 fi
 
 # ALSA: make the playback device shareable, so the three Android Auto audio

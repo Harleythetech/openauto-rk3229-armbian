@@ -11,3 +11,4 @@ Dockerfile*     text eol=lf
 # Shell scripts and configs installed on the target.
 packaging/debian/*  text eol=lf
 packaging/*.conf    text eol=lf
+packaging/ir/*      text eol=lf

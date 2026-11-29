@@ -671,10 +671,11 @@ QString Configuration::getCSValue(QString searchString) const {
     }
     return "";
   } else {
-    OPENAUTO_LOG(warning) << "[Configuration] unable to open cs param file "
-                             "(/boot/crankshaft/crankshaft_env.sh)";
-    OPENAUTO_LOG(warning) << "[Configuration] Fallback to "
-                             "/opt/crankshaft/crankshaft_default_env.sh)";
+    // The crankshaft env file is optional legacy configuration; don't warn
+    // on every getCSValue() call (UIBackend probes 7 params at startup).
+    OPENAUTO_LOG(debug) << "[Configuration] cs param file not present "
+                           "(/boot/crankshaft/crankshaft_env.sh), falling back to "
+                           "/opt/crankshaft/crankshaft_default_env.sh";
 
     while (inFile2.good()) {
       getline(inFile2, line); // get line from file

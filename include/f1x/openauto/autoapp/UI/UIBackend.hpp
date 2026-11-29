@@ -46,6 +46,7 @@ namespace f1x
 
                     // ========== Clock/Time Properties ==========
                     Q_PROPERTY(QString currentTime READ currentTime NOTIFY currentTimeChanged)
+                    Q_PROPERTY(QString currentTimeWithSeconds READ currentTimeWithSeconds NOTIFY currentTimeWithSecondsChanged)
                     Q_PROPERTY(QString currentDate READ currentDate NOTIFY currentTimeChanged)
                     Q_PROPERTY(QString amPm READ amPm NOTIFY currentTimeChanged)
                     Q_PROPERTY(bool use24HourFormat READ use24HourFormat WRITE setUse24HourFormat NOTIFY use24HourFormatChanged)
@@ -127,6 +128,7 @@ namespace f1x
 
                     // ========== Clock/Time Getters ==========
                     QString currentTime() const;
+                    QString currentTimeWithSeconds() const;
                     QString currentDate() const;
                     QString amPm() const;
                     bool use24HourFormat() const;
@@ -265,6 +267,7 @@ namespace f1x
                 signals:
                     // Property change signals
                     void currentTimeChanged();
+                    void currentTimeWithSecondsChanged();
                     void use24HourFormatChanged();
                     void networkChanged();
                     void bluetoothChanged();

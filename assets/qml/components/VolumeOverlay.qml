@@ -12,16 +12,14 @@ Rectangle {
     property bool showing: false
 
     visible: showing
-    width: parent.width * 0.6
+    // Width/height only — anchors are set by the parent (Main.qml) to avoid
+    // double-anchoring conflicts which produce QML binding warnings.
+    width: parent ? parent.width * 0.6 : 400
     height: 56
     radius: 12
     color: Qt.rgba(0.1, 0.12, 0.18, 0.95)
     border.width: 1
     border.color: Qt.rgba(1, 1, 1, 0.15)
-
-    anchors.horizontalCenter: parent.horizontalCenter
-    anchors.bottom: parent.bottom
-    anchors.bottomMargin: 16
 
     Timer {
         id: hideTimer

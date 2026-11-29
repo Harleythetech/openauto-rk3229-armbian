@@ -36,7 +36,7 @@ Item {
             spacing: 4
 
             Text {
-                text: typeof backend !== "undefined" ? backend.currentTime : "00:00"
+                text: typeof backend !== "undefined" ? backend.currentTimeWithSeconds : "00:00:00"
                 font.pixelSize: Theme.fontSizeClock
                 font.family: Theme.fontFamily
                 font.weight: Font.Bold

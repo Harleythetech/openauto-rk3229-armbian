@@ -113,6 +113,9 @@ namespace f1x
                     std::atomic<bool> paused_;
                     std::atomic<bool> stopRequested_;
 
+                    // Pending seek target (ms). -1 = none. Consumed by decodeLoop.
+                    std::atomic<int> pendingSeekMs_;
+
                     // Track metadata
                     QString currentFile_;
                     QString trackTitle_;

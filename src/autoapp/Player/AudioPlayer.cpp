@@ -41,7 +41,7 @@ namespace f1x
             {
 
                 AudioPlayer::AudioPlayer(QObject *parent)
-                    : QObject(parent), playing_(false), paused_(false), stopRequested_(false), duration_(0), position_(0), sampleRate_(0), bitDepth_(16), nativeOffload_(false), playlistIndex_(-1), repeatMode_(RepeatOff), decodeThread_(nullptr)
+                    : QObject(parent), playing_(false), paused_(false), stopRequested_(false), pendingSeekMs_(-1), duration_(0), position_(0), sampleRate_(0), bitDepth_(16), nativeOffload_(false), playlistIndex_(-1), repeatMode_(RepeatOff), decodeThread_(nullptr)
                 {
                     OPENAUTO_LOG(info) << "[AudioPlayer] Initialized (FFmpeg → ALSA)";
                 }
@@ -128,7 +128,13 @@ namespace f1x
                     }
                     else if (playlistIndex_ >= 0 && playlistIndex_ < playlist_.size())
                     {
+                        // Resume the previously selected track
                         play(playlist_.at(playlistIndex_));
+                    }
+                    else if (!playlist_.isEmpty())
+                    {
+                        // Nothing played yet but a playlist is set — start from the top
+                        playIndex(0);
                     }
                 }
 
@@ -219,8 +225,14 @@ namespace f1x
 
                 void AudioPlayer::seek(int positionMs)
                 {
-                    // Seek is handled in the decode loop by checking position_
-                    // For now this is a simplified implementation
+                    // Store the target seek position; the decode loop will perform the
+                    // actual av_seek_frame() call on its next iteration so we avoid
+                    // calling FFmpeg functions from the Qt main thread.
+                    if (positionMs < 0)
+                        positionMs = 0;
+                    pendingSeekMs_ = positionMs;
+                    // Optimistically update the position indicator so the UI reflects
+                    // the drag position immediately without waiting for the loop.
                     position_ = positionMs;
                     emit positionChanged();
                 }
@@ -325,8 +337,8 @@ namespace f1x
                         }
                     }
 
-                    // Fallback to default cover
-                    albumArtPath_ = "qrc:/coverlogo.png";
+                    // Fallback to default cover (album-hot.png is in resources.qrc)
+                    albumArtPath_ = "qrc:/album-hot.png";
                 }
 
                 // ========== Thread Management ==========
@@ -338,6 +350,7 @@ namespace f1x
                     playing_ = true;
                     paused_ = false;
                     position_ = 0;
+                    pendingSeekMs_ = -1; // clear any stale seek from previous track
 
                     decodeThread_ = QThread::create([this]()
                                                     { decodeLoop(); });
@@ -638,6 +651,30 @@ namespace f1x
                         {
                             QThread::msleep(50);
                             continue;
+                        }
+
+                        // Handle pending seek request from AudioPlayer::seek()
+                        int seekTarget = pendingSeekMs_.exchange(-1);
+                        if (seekTarget >= 0)
+                        {
+                            // Convert ms to AV_TIME_BASE units
+                            int64_t seekTs = static_cast<int64_t>(seekTarget) * AV_TIME_BASE / 1000;
+                            // AVSEEK_FLAG_BACKWARD seeks to the nearest keyframe before seekTs
+                            int seekRet = av_seek_frame(formatCtx, -1, seekTs, AVSEEK_FLAG_BACKWARD);
+                            if (seekRet < 0)
+                            {
+                                OPENAUTO_LOG(warning) << "[AudioPlayer] av_seek_frame failed for position " << seekTarget << "ms";
+                            }
+                            else
+                            {
+                                // Flush codec buffers so we don't decode stale packets
+                                avcodec_flush_buffers(codecCtx);
+                                // Flush ALSA buffer to prevent old audio playing through
+                                snd_pcm_drop(pcmHandle);
+                                snd_pcm_prepare(pcmHandle);
+                                position_ = seekTarget;
+                                OPENAUTO_LOG(info) << "[AudioPlayer] Seeked to " << seekTarget << "ms";
+                            }
                         }
 
                         int readRet = av_read_frame(formatCtx, packet);

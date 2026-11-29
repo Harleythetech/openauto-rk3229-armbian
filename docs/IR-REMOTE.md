@@ -40,7 +40,7 @@ On this board:
 
 ## Why it did nothing before
 
-Two independent faults had to be fixed.
+Three independent faults had to be fixed.
 
 ### 1. The app advertised zero buttons
 
@@ -66,6 +66,28 @@ but found no matching entry, so it emitted only `EV_MSC`/`MSC_SCAN` and no
 The fix is a small override table, `packaging/ir/rk322x-01.toml`, installed as
 `/etc/rc_keymaps/rk322x-01.toml`. It is registered in `/etc/rc_maps.cfg`, so
 the distro's udev rule reapplies it after the built-in table on every boot.
+
+### 3. libinput refused the receiver as a keyboard
+
+Even with correct `EV_KEY` events, Qt ignored them because it uses the eglfs
+libinput backend. The rc-core input device advertises
+`INPUT_PROP_POINTING_STICK` (`PROP=0x20`), so udev's `input_id` classified it as
+a pointing stick and never set `ID_INPUT_KEY` / `ID_INPUT_KEYBOARD`. libinput
+opened it as a pointer and discarded every key:
+
+```
+libinput bug: Event for missing capability CAP_KEYBOARD on device "gpio_ir_recv"
+```
+
+The tags are derived from the device's key bitmap, which rc-core only populates
+once a keymap is loaded. Reapplying the keymap with `ir-keytable -a` (which
+deploy does) can therefore drop the tags and kill the remote until the next
+reboot — that is why it worked, then stopped.
+
+`packaging/ir/99-ir-receiver-keyboard.rules` pins the tags for this device
+regardless of keymap state. It must live in `/etc/udev/rules.d/` and is followed
+by `udevadm control --reload` plus a `change` trigger so the running system
+picks it up.
 
 ## Captured scancodes
 

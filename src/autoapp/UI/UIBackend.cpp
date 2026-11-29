@@ -123,6 +123,14 @@ namespace f1x
                         return QDateTime::currentDateTime().toString("h:mm");
                 }
 
+                QString UIBackend::currentTimeWithSeconds() const
+                {
+                    if (use24HourFormat_)
+                        return QDateTime::currentDateTime().toString("HH:mm:ss");
+                    else
+                        return QDateTime::currentDateTime().toString("h:mm:ss");
+                }
+
                 QString UIBackend::currentDate() const
                 {
                     return QDateTime::currentDateTime().toString("MMMM d, yyyy");
@@ -949,6 +957,9 @@ namespace f1x
                         currentTime_ = newTime;
                         emit currentTimeChanged();
                     }
+                    // The home clock shows seconds, so refresh it on every
+                    // one-second tick instead of waiting for the minute to change.
+                    emit currentTimeWithSecondsChanged();
                 }
 
                 void UIBackend::updateSystemInfo()
