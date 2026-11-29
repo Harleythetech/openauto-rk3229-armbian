@@ -1308,7 +1308,7 @@ Item {
                 width: parent.width
                 visible: typeof backend !== "undefined" && backend.bluetoothPairedDevices.length === 0
                 text: (typeof backend !== "undefined" && backend.bluetoothAvailable)
-                      ? "No paired devices yet. Use Scan below."
+                      ? "No paired devices yet. Pair from your phone's Bluetooth menu."
                       : "Bluetooth adapter not available."
                 font.pixelSize: Theme.fontSizeSmall
                 font.family: Theme.fontFamily
@@ -1418,112 +1418,6 @@ Item {
                         bluetoothColumn.unpairArmed = true;
                         unpairReset.restart();
                     }
-                }
-            }
-
-            Item {
-                width: 1
-                height: Theme.spacing
-            }
-
-            Row {
-                width: parent.width
-                spacing: Theme.spacingSmall
-                visible: typeof backend !== "undefined" && backend.bluetoothPowered
-
-                Text {
-                    text: "AVAILABLE DEVICES"
-                    font.pixelSize: Theme.fontSizeXSmall
-                    font.family: Theme.fontFamily
-                    font.weight: Font.Medium
-                    font.letterSpacing: 2
-                    color: Theme.textSecondary
-                }
-
-                Text {
-                    text: (typeof backend !== "undefined" && backend.bluetoothScanning) ? "Scanning…" : ""
-                    font.pixelSize: Theme.fontSizeXSmall
-                    font.family: Theme.fontFamily
-                    color: Theme.primaryColor
-                }
-            }
-
-            Text {
-                width: parent.width
-                visible: typeof backend !== "undefined" && backend.bluetoothPowered
-                         && backend.bluetoothScanning && backend.bluetoothDiscoveredDevices.length === 0
-                text: "Searching…"
-                font.pixelSize: Theme.fontSizeSmall
-                font.family: Theme.fontFamily
-                font.weight: Font.Light
-                color: Theme.textSecondary
-            }
-
-            Repeater {
-                model: typeof backend !== "undefined" ? backend.bluetoothDiscoveredDevices : []
-
-                delegate: Rectangle {
-                    width: bluetoothColumn.width
-                    height: 76
-                    radius: 6
-                    color: Qt.rgba(1, 1, 1, 0.03)
-
-                    Column {
-                        anchors.left: parent.left
-                        anchors.leftMargin: 12
-                        anchors.right: pairButton.left
-                        anchors.rightMargin: 12
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 2
-
-                        Text {
-                            width: parent.width
-                            text: modelData.name
-                            font.pixelSize: Theme.fontSizeMedium
-                            font.family: Theme.fontFamily
-                            font.weight: Font.Normal
-                            color: Theme.textPrimary
-                            elide: Text.ElideRight
-                        }
-
-                        Text {
-                            width: parent.width
-                            text: modelData.address
-                            font.pixelSize: Theme.fontSizeXSmall
-                            font.family: Theme.fontFamily
-                            color: Theme.textSecondary
-                            elide: Text.ElideRight
-                        }
-                    }
-
-                    SettingButton {
-                        id: pairButton
-                        width: 120
-                        height: 52
-                        anchors.right: parent.right
-                        anchors.rightMargin: 10
-                        anchors.verticalCenter: parent.verticalCenter
-                        label: "Pair"
-                        enabled: typeof backend !== "undefined" && backend.bluetoothPowered
-                        onClicked: {
-                            if (typeof backend !== "undefined")
-                                backend.pairBluetoothDevice(modelData.address);
-                        }
-                    }
-                }
-            }
-
-            SettingButton {
-                width: 240
-                label: (typeof backend !== "undefined" && backend.bluetoothScanning) ? "Stop Scan" : "Scan for Devices"
-                enabled: typeof backend !== "undefined" && backend.bluetoothPowered
-                onClicked: {
-                    if (typeof backend === "undefined")
-                        return;
-                    if (backend.bluetoothScanning)
-                        backend.stopBluetoothScan();
-                    else
-                        backend.startBluetoothScan();
                 }
             }
         }
