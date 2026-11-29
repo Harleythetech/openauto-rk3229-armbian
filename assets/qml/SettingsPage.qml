@@ -1403,7 +1403,7 @@ Item {
             }
 
             SettingButton {
-                width: 200
+                width: bluetoothColumn.width
                 label: bluetoothColumn.unpairArmed ? "Confirm Unpair All" : "Unpair All"
                 destructive: true
                 enabled: typeof backend !== "undefined" && backend.bluetoothPowered
