@@ -198,7 +198,8 @@ else
         ok "IR node has a decoded keymap"
     else
         bad "IR node has no key codes - no rc keymap loaded"
-        printf '         set linux,rc-map-name in the device tree, or load one with ir-keytable\n'
+        printf '         the built-in rc-rk322x-tvbox table expects NEC address 0x4040;\n'
+        printf '         the stock remote uses 0x01, so the rk322x-01 override is required\n'
     fi
 
     if [ -r "$ir_event" ]; then
@@ -207,6 +208,35 @@ else
         bad "$ir_event is not readable by $(id -un) - Qt cannot receive remote keys"
         printf '         add the user to the "input" group and re-login\n'
     fi
+fi
+
+# The stock remote uses NEC address 0x01, which the kernel's rc-rk322x-tvbox
+# table does not match. Without this override rc-core emits MSC_SCAN events but
+# no EV_KEY events, so the remote looks dead to Qt.
+if [ -f /etc/rc_keymaps/rk322x-01.toml ]; then
+    ok "IR keymap override installed (/etc/rc_keymaps/rk322x-01.toml)"
+else
+    bad "IR keymap override missing (/etc/rc_keymaps/rk322x-01.toml)"
+fi
+
+if grep -q 'rk322x-01.toml' /etc/rc_maps.cfg 2>/dev/null; then
+    ok "/etc/rc_maps.cfg loads rk322x-01.toml on boot"
+else
+    bad "/etc/rc_maps.cfg has no rk322x-01.toml entry - the override will not survive a reboot"
+fi
+
+if command -v ir-keytable >/dev/null 2>&1; then
+    ir_table=$(ir-keytable -s rc0 -r 2>/dev/null || true)
+    if [ -z "$ir_table" ]; then
+        warn "could not read the rc0 keytable (run as root or add the user to video)"
+    elif printf '%s' "$ir_table" | grep -q '0x0113 = KEY_ENTER'; then
+        ok "rc0 has the rk322x-01 keymap loaded"
+    else
+        bad "rc0 does not have the rk322x-01 keymap loaded"
+        printf '         run: sudo ir-keytable -a /etc/rc_maps.cfg -s rc0\n'
+    fi
+else
+    warn "ir-keytable not installed - cannot verify the loaded keymap"
 fi
 
 protos=$(cat /sys/class/rc/rc0/protocols 2>/dev/null || echo "")

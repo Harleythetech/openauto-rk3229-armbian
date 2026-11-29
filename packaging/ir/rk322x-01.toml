@@ -1,0 +1,45 @@
+# Keymap for the RK322x box's stock Amlogic-style IR remote.
+#
+# The kernel's built-in rc-rk322x-tvbox table is written for remotes using NEC
+# address 0x4040. This remote uses address 0x01, so every button decoded to a
+# raw scancode but no key code was emitted. The scancodes below were captured
+# with `evtest /dev/input/event1` by pressing each button once.
+#
+# Deliberately not mapped:
+#   0x140  power      - mapping KEY_POWER makes systemd-logind shut the box down
+#   0x1f2  SET        - TV section, controls the TV directly
+#   0x1f3  TV IN      - TV section
+#   0x1f4  TV vol-    - TV section
+#   0x1f5  TV vol+    - TV section
+#   0x143  setup      - no app action yet
+#   0x10f  app        - no app action yet
+#   0x100  mouse      - toggles the remote's pointer mode
+[[protocols]]
+name = "rk322x-01"
+protocol = "nec"
+variant = "nec"
+
+[protocols.scancodes]
+0x116 = "KEY_UP"
+0x11a = "KEY_DOWN"
+0x151 = "KEY_LEFT"
+0x150 = "KEY_RIGHT"
+0x113 = "KEY_ENTER"
+0x119 = "KEY_BACK"
+0x111 = "KEY_HOME"
+0x14c = "KEY_MENU"
+0x118 = "KEY_VOLUMEUP"
+0x110 = "KEY_VOLUMEDOWN"
+0x141 = "KEY_MUTE"
+0x142 = "KEY_BACKSPACE"
+
+0x14e = "KEY_1"
+0x10d = "KEY_2"
+0x10c = "KEY_3"
+0x14a = "KEY_4"
+0x109 = "KEY_5"
+0x108 = "KEY_6"
+0x146 = "KEY_7"
+0x105 = "KEY_8"
+0x104 = "KEY_9"
+0x101 = "KEY_0"

@@ -146,6 +146,7 @@ $uploads = @(
     $bundle,
     (Join-Path $repoRoot "packaging\eglfs.json"),
     (Join-Path $repoRoot "packaging\asound.conf"),
+    (Join-Path $repoRoot "packaging\ir\rk322x-01.toml"),
     (Join-Path $repoRoot "packaging\systemd\openauto-btservice.service"),
     (Join-Path $PSScriptRoot "check-board.sh"),
     (Join-Path $PSScriptRoot "deploy-board-remote.sh")

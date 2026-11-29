@@ -4,6 +4,7 @@
 #
 # Run as root. Expects a staging directory (default /tmp/oa-deploy) containing:
 #   autoapp  btservice  openauto-runtime.tar.gz  eglfs.json  check-board.sh
+#   rk322x-01.toml  (IR keymap for the stock remote)
 #
 # Usage: sudo bash deploy-board-remote.sh [STAGE_DIR] [GUI_USER]
 #
@@ -19,7 +20,7 @@ FFMPEG_VER="7:5.1.8-0+deb12u1-v4l2request1"
 SUITE="$(. /etc/os-release && echo "$VERSION_CODENAME")"
 
 [ "$(id -u)" -eq 0 ] || { echo "FATAL: run as root" >&2; exit 1; }
-for f in autoapp btservice openauto-runtime.tar.gz eglfs.json check-board.sh; do
+for f in autoapp btservice openauto-runtime.tar.gz eglfs.json check-board.sh rk322x-01.toml; do
     [ -f "$STAGE/$f" ] || { echo "FATAL: $STAGE/$f missing" >&2; exit 1; }
 done
 
@@ -74,7 +75,7 @@ apt-get install -y --no-install-recommends \
     libdrm2 libasound2 libgps28 libprotobuf32 librtaudio6 \
     libtag1v5 libusb-1.0-0 libboost-log1.74.0 libboost-system1.74.0 \
     libgl1-mesa-dri libegl-mesa0 libgbm1 \
-    bluez
+    bluez ir-keytable
 
 if grep -qa h264_v4l2request /usr/lib/arm-linux-gnueabihf/libavcodec.so.59; then
     echo "   OK: h264_v4l2request present"
@@ -113,6 +114,22 @@ if [ -f "$STAGE/openauto-btservice.service" ]; then
     install -m 0644 "$STAGE/openauto-btservice.service" \
         /lib/systemd/system/openauto-btservice.service
     systemctl daemon-reload
+fi
+
+# IR keymap. The kernel's rc-rk322x-tvbox table is built for remotes using NEC
+# address 0x4040; the stock box remote uses 0x01, so rc-core decodes scancodes
+# but emits no EV_KEY events. This table maps those 0x01xx scancodes onto the
+# keys Qt and Android Auto expect. rc_maps.cfg makes the udev rule reapply it
+# on every boot, after the built-in table has been loaded.
+install -d -m 0755 /etc/rc_keymaps
+install -m 0644 "$STAGE/rk322x-01.toml" /etc/rc_keymaps/rk322x-01.toml
+if ! grep -q 'rk322x-01.toml' /etc/rc_maps.cfg 2>/dev/null; then
+    printf 'gpio_ir_recv\t*\trk322x-01.toml\n' >> /etc/rc_maps.cfg
+    echo "   added rk322x-01 keymap to /etc/rc_maps.cfg"
+fi
+if [ -d /sys/class/rc/rc0 ]; then
+    ir-keytable -a /etc/rc_maps.cfg -s rc0 >/dev/null 2>&1 || \
+        echo "   warning: could not apply the IR keymap now (it will load on next boot)"
 fi
 
 # ALSA: make the playback device shareable, so the three Android Auto audio

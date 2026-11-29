@@ -68,11 +68,7 @@ namespace f1x
                     {
                         if (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease)
                         {
-                            QKeyEvent *key = static_cast<QKeyEvent *>(event);
-                            if (!key->isAutoRepeat())
-                            {
-                                return this->handleKeyEvent(event, key);
-                            }
+                            return this->handleKeyEvent(event, static_cast<QKeyEvent *>(event));
                         }
                         else if (event->type() == QEvent::TouchBegin ||
                                  event->type() == QEvent::TouchUpdate ||
@@ -101,7 +97,9 @@ namespace f1x
                     // remote reached the app at all, and debug is filtered out
                     // unless an openauto-logs.ini is installed.
                     OPENAUTO_LOG(info) << "[InputDevice] Qt key " << key->key()
-                                       << (event->type() == QEvent::KeyPress ? " press" : " release");
+                                       << (event->type() == QEvent::KeyPress
+                                               ? (key->isAutoRepeat() ? " repeat" : " press")
+                                               : " release");
 
                     switch (key->key())
                     {
@@ -222,11 +220,25 @@ namespace f1x
                     const auto &buttonCodes = this->getSupportedButtonCodes();
                     if (std::find(buttonCodes.begin(), buttonCodes.end(), buttonCode) != buttonCodes.end())
                     {
-                        if (buttonCode != aap_protobuf::service::media::sink::message::KeyCode::KEYCODE_ROTARY_CONTROLLER || event->type() == QEvent::KeyRelease)
+                        if (buttonCode == aap_protobuf::service::media::sink::message::KeyCode::KEYCODE_ROTARY_CONTROLLER)
                         {
-                            eventHandler_->onButtonEvent({eventType, wheelDirection, buttonCode});
+                            if (event->type() == QEvent::KeyRelease)
+                            {
+                                eventHandler_->onButtonEvent({eventType, wheelDirection, buttonCode});
+                            }
+                            return true;
                         }
 
+                        // A held remote button arrives as kernel autorepeat frames.
+                        // Android Auto injects what it receives and does not repeat
+                        // it itself, so close and reopen the key on every repeat:
+                        // the phone sees a stream of taps instead of one long hold.
+                        if (key->isAutoRepeat())
+                        {
+                            eventHandler_->onButtonEvent({ButtonEventType::RELEASE, WheelDirection::NONE, buttonCode});
+                        }
+
+                        eventHandler_->onButtonEvent({eventType, wheelDirection, buttonCode});
                         return true;
                     }
 
