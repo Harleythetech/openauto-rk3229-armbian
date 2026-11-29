@@ -36,10 +36,13 @@ Item {
             var dateStr = typeof backend !== "undefined" ? backend.currentDate : "February 1, 2026";
             var timeStr = typeof backend !== "undefined" ? backend.currentTime : "00:00";
             var ampmStr = typeof backend !== "undefined" ? backend.amPm : "";
+            var dbgStr = typeof backend !== "undefined" ? backend.debugInfo : "";
+            var line = dateStr + " | " + timeStr;
             if (ampmStr !== "")
-                return dateStr + " | " + timeStr + ampmStr;
-            else
-                return dateStr + " | " + timeStr;
+                line += " " + ampmStr;
+            if (dbgStr !== "")
+                line += "  |  " + dbgStr;
+            return line;
         }
         font.pixelSize: Theme.fontSizeLarge
         font.family: Theme.fontFamily

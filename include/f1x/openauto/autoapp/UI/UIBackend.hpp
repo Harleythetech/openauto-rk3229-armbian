@@ -102,8 +102,14 @@ namespace f1x
 
                     // ========== System Info (read-only, updated by timer) ==========
                     Q_PROPERTY(QString freeMemory READ freeMemory NOTIFY systemInfoChanged)
+                    Q_PROPERTY(QString usedMemory READ usedMemory NOTIFY systemInfoChanged)
                     Q_PROPERTY(QString cpuFrequency READ cpuFrequency NOTIFY systemInfoChanged)
                     Q_PROPERTY(QString cpuTemperature READ cpuTemperature NOTIFY systemInfoChanged)
+                    Q_PROPERTY(QString cpuUsage READ cpuUsage NOTIFY systemInfoChanged)
+                    Q_PROPERTY(QString uptime READ uptime NOTIFY systemInfoChanged)
+                    // Compact one-line summary for the top-right debug readout.
+                    // Empty when debug mode is off so pages can simply append it.
+                    Q_PROPERTY(QString debugInfo READ debugInfo NOTIFY systemInfoChanged)
                     Q_PROPERTY(int disconnectTimeout READ disconnectTimeout WRITE setDisconnectTimeout NOTIFY settingsChanged)
                     Q_PROPERTY(int shutdownTimeout READ shutdownTimeout WRITE setShutdownTimeout NOTIFY settingsChanged)
                     Q_PROPERTY(bool disableShutdown READ disableShutdown WRITE setDisableShutdown NOTIFY settingsChanged)
@@ -185,8 +191,12 @@ namespace f1x
 
                     // ========== System Info Getters ==========
                     QString freeMemory() const;
+                    QString usedMemory() const;
                     QString cpuFrequency() const;
                     QString cpuTemperature() const;
+                    QString cpuUsage() const;
+                    QString uptime() const;
+                    QString debugInfo() const;
                     int disconnectTimeout() const;
                     int shutdownTimeout() const;
                     bool disableShutdown() const;
@@ -322,14 +332,27 @@ namespace f1x
                     int volume_;
                     bool use24HourFormat_;
 
+                    // Clock cache. The hour string and the AM/PM suffix are
+                    // computed together so they can never disagree.
+                    QString timeWithSeconds_;
+                    QString amPm_;
+
                     // Audio device lists
                     QStringList audioOutputDevices_;
                     QStringList audioInputDevices_;
 
                     // System info cache
                     QString freeMemory_;
+                    QString usedMemory_;
                     QString cpuFrequency_;
                     QString cpuTemperature_;
+                    QString cpuUsage_;
+                    QString uptime_;
+
+                    // /proc/stat totals from the previous sample, used to derive
+                    // the CPU load percentage between two readings.
+                    quint64 prevCpuTotal_ = 0;
+                    quint64 prevCpuIdle_ = 0;
 
                     // System settings cache (read from crankshaft env)
                     int disconnectTimeout_;

@@ -12,7 +12,19 @@ Item {
     objectName: "settingsPage"
 
     property int selectedCategory: 0
-    property var categories: ["General", "Video", "Audio", "Input", "Bluetooth", "WiFi", "System", "About"]
+    property var baseCategories: ["General", "Video", "Audio", "Input", "Bluetooth", "WiFi", "System", "About"]
+    // The Debug category only exists while debug mode is on, so the switch in
+    // General really gates the diagnostics UI.
+    property var categories: (typeof backend !== "undefined" && backend.debugMode)
+                             ? baseCategories.concat(["Debug"])
+                             : baseCategories
+
+    // Turning debug mode off while sitting on its category shrinks the list.
+    // Fall back to the last valid category instead of showing nothing.
+    onCategoriesChanged: {
+        if (selectedCategory >= categories.length)
+            selectedCategory = categories.length - 1;
+    }
 
     // --- Remote / keyboard navigation -------------------------------------
     // navZone: 0 = category sidebar, 1 = settings content.
@@ -333,10 +345,13 @@ Item {
                     var dateStr = typeof backend !== "undefined" ? backend.currentDate : "February 1, 2026";
                     var timeStr = typeof backend !== "undefined" ? backend.currentTime : "00:00";
                     var ampmStr = typeof backend !== "undefined" ? backend.amPm : "";
+                    var dbgStr = typeof backend !== "undefined" ? backend.debugInfo : "";
+                    var line = dateStr + " | " + timeStr;
                     if (ampmStr !== "")
-                        return dateStr + " | " + timeStr + " " + ampmStr;
-                    else
-                        return dateStr + " | " + timeStr;
+                        line += " " + ampmStr;
+                    if (dbgStr !== "")
+                        line += "  |  " + dbgStr;
+                    return line;
                 }
                 font.pixelSize: Theme.fontSizeMedium
                 font.family: Theme.fontFamily
@@ -363,22 +378,26 @@ Item {
                 // contain; rebuild the remote-navigation list whenever they swap.
                 onItemChanged: root.refreshNavItems()
                 sourceComponent: {
-                    switch (root.selectedCategory) {
-                    case 0:
+                    // Select by name: the Debug category appears and
+                    // disappears, which shifts the numeric indexes.
+                    switch (root.categories[root.selectedCategory]) {
+                    case "General":
                         return generalContent;
-                    case 1:
+                    case "Video":
                         return videoContent;
-                    case 2:
+                    case "Audio":
                         return audioContent;
-                    case 3:
+                    case "Input":
                         return inputContent;
-                    case 4:
+                    case "Bluetooth":
                         return bluetoothContent;
-                    case 5:
+                    case "WiFi":
                         return wifiContent;
-                    case 6:
+                    case "System":
                         return systemContent;
-                    case 7:
+                    case "Debug":
+                        return debugContent;
+                    case "About":
                         return aboutContent;
                     default:
                         return generalContent;
@@ -412,11 +431,11 @@ Item {
                 }
             }
             SettingToggle {
-                label: "Show Network Info"
-                checked: typeof backend !== "undefined" ? backend.showNetworkinfo : true
+                label: "Debug Mode"
+                checked: typeof backend !== "undefined" ? backend.debugMode : false
                 onToggled: function (value) {
                     if (typeof backend !== "undefined")
-                        backend.setShowNetworkinfo(value);
+                        backend.setDebugMode(value);
                 }
             }
 
@@ -1251,6 +1270,89 @@ Item {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    // ========== DEBUG ==========
+    // Only reachable while Debug Mode is enabled (see categories above).
+    Component {
+        id: debugContent
+        Column {
+            spacing: Theme.spacingSmall
+            width: parent.width
+
+            SettingRow {
+                label: "CPU Temperature"
+                value: typeof backend !== "undefined" ? backend.cpuTemperature : "N/A"
+            }
+            SettingRow {
+                label: "CPU Usage"
+                value: typeof backend !== "undefined" ? backend.cpuUsage : "N/A"
+            }
+            SettingRow {
+                label: "CPU Frequency"
+                value: typeof backend !== "undefined" ? backend.cpuFrequency : "N/A"
+            }
+            SettingRow {
+                label: "RAM Used"
+                value: typeof backend !== "undefined" ? backend.usedMemory : "N/A"
+            }
+            SettingRow {
+                label: "RAM Free"
+                value: typeof backend !== "undefined" ? backend.freeMemory : "N/A"
+            }
+            SettingRow {
+                label: "Uptime"
+                value: typeof backend !== "undefined" ? backend.uptime : "N/A"
+            }
+
+            Item {
+                width: 1
+                height: Theme.spacing
+            }
+
+            Text {
+                text: "Network"
+                font.pixelSize: Theme.fontSizeSmall
+                font.family: Theme.fontFamily
+                color: Theme.textSecondary
+            }
+            SettingRow {
+                label: "Connection"
+                value: typeof backend !== "undefined" ? backend.networkConnectionType : "Not Connected"
+            }
+            SettingRow {
+                label: "SSID"
+                value: typeof backend !== "undefined" && backend.networkSSID !== "" ? backend.networkSSID : "None"
+            }
+            SettingRow {
+                label: "IP Address"
+                value: typeof backend !== "undefined" ? backend.wifiIP : "N/A"
+            }
+
+            Item {
+                width: 1
+                height: Theme.spacing
+            }
+
+            Text {
+                text: "Build"
+                font.pixelSize: Theme.fontSizeSmall
+                font.family: Theme.fontFamily
+                color: Theme.textSecondary
+            }
+            SettingRow {
+                label: "Version"
+                value: typeof backend !== "undefined" ? backend.versionString : "N/A"
+            }
+            SettingRow {
+                label: "Build Date"
+                value: typeof backend !== "undefined" ? backend.buildDate : "N/A"
+            }
+            SettingRow {
+                label: "Qt"
+                value: typeof backend !== "undefined" ? backend.qtVersion : "N/A"
             }
         }
     }

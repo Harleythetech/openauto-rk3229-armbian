@@ -66,6 +66,10 @@ public:
   bool showNetworkinfo() const override;
   void hideWarning(bool value) override;
   bool hideWarning() const override;
+  void use24HourFormat(bool value) override;
+  bool use24HourFormat() const override;
+  void debugMode(bool value) override;
+  bool debugMode() const override;
 
   std::string getMp3MasterPath() const override;
   void setMp3MasterPath(const std::string &value) override;
@@ -155,6 +159,8 @@ private:
   bool hideBrightnessControl_;
   bool showNetworkinfo_;
   bool hideWarning_;
+  bool use24HourFormat_ = false;
+  bool debugMode_ = false;
   std::string mp3MasterPath_;
   std::string mp3SubFolder_;
   int32_t mp3Track_;
@@ -197,6 +203,8 @@ private:
   static const std::string cGeneralHideBrightnessControlKey;
   static const std::string cGeneralShowNetworkinfoKey;
   static const std::string cGeneralHideWarningKey;
+  static const std::string cGeneralUse24HourFormatKey;
+  static const std::string cGeneralDebugModeKey;
 
   static const std::string cGeneralHandednessOfTrafficTypeKey;
 

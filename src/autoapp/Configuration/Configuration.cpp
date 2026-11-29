@@ -41,6 +41,9 @@ const std::string Configuration::cGeneralHideBrightnessControlKey =
 const std::string Configuration::cGeneralShowNetworkinfoKey =
     "General.ShowNetworkinfo";
 const std::string Configuration::cGeneralHideWarningKey = "General.HideWarning";
+const std::string Configuration::cGeneralUse24HourFormatKey =
+    "General.Use24HourFormat";
+const std::string Configuration::cGeneralDebugModeKey = "General.DebugMode";
 
 const std::string Configuration::cGeneralHandednessOfTrafficTypeKey =
     "General.HandednessOfTrafficType";
@@ -178,6 +181,8 @@ void Configuration::load() {
       settings.value("HideBrightnessControl", false).toBool();
   showNetworkinfo_ = settings.value("ShowNetworkinfo", false).toBool();
   hideWarning_ = settings.value("HideWarning", false).toBool();
+  use24HourFormat_ = settings.value("Use24HourFormat", false).toBool();
+  debugMode_ = settings.value("DebugMode", false).toBool();
   handednessOfTrafficType_ = static_cast<HandednessOfTrafficType>(
       settings
           .value("HandednessOfTraffic",
@@ -284,6 +289,8 @@ void Configuration::reset() {
   hideBrightnessControl_ = false;
   showNetworkinfo_ = false;
   hideWarning_ = false;
+  use24HourFormat_ = false;
+  debugMode_ = false;
   mp3MasterPath_ = "/home/pi/Music/";
   mp3SubFolder_ = "Music/";
   mp3Track_ = 0;
@@ -320,6 +327,8 @@ void Configuration::save() {
   settings.setValue("HideBrightnessControl", hideBrightnessControl_);
   settings.setValue("ShowNetworkinfo", showNetworkinfo_);
   settings.setValue("HideWarning", hideWarning_);
+  settings.setValue("Use24HourFormat", use24HourFormat_);
+  settings.setValue("DebugMode", debugMode_);
   settings.endGroup();
 
   settings.beginGroup("Audio");
@@ -439,6 +448,14 @@ bool Configuration::hideWarning() const { return hideWarning_; }
 void Configuration::showNetworkinfo(bool value) { showNetworkinfo_ = value; }
 
 bool Configuration::showNetworkinfo() const { return showNetworkinfo_; }
+
+void Configuration::use24HourFormat(bool value) { use24HourFormat_ = value; }
+
+bool Configuration::use24HourFormat() const { return use24HourFormat_; }
+
+void Configuration::debugMode(bool value) { debugMode_ = value; }
+
+bool Configuration::debugMode() const { return debugMode_; }
 
 std::string Configuration::getMp3MasterPath() const { return mp3MasterPath_; }
 

@@ -69,6 +69,12 @@ public:
   virtual bool showNetworkinfo() const = 0;
   virtual void hideWarning(bool value) = 0;
   virtual bool hideWarning() const = 0;
+  // QML UI preferences (persisted in openauto.ini, unlike the legacy
+  // crankshaft_env.sh values that only exist on a Crankshaft image).
+  virtual void use24HourFormat(bool value) = 0;
+  virtual bool use24HourFormat() const = 0;
+  virtual void debugMode(bool value) = 0;
+  virtual bool debugMode() const = 0;
 
   virtual std::string getMp3MasterPath() const = 0;
   virtual void setMp3MasterPath(const std::string &value) = 0;

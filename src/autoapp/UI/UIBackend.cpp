@@ -95,15 +95,14 @@ namespace f1x
 
                 UIBackend::UIBackend(configuration::IConfiguration::Pointer configuration,
                                      QObject *parent)
-                    : QObject(parent), configuration_(std::move(configuration)), clockTimer_(new QTimer(this)), systemInfoTimer_(new QTimer(this)), currentTime_("00:00"), networkSSID_(""), networkConnectionType_("Not Connected"), wifiIP_(""), bluetoothConnected_(false), wifiConnected_(false), volume_(80), use24HourFormat_(true), freeMemory_("N/A"), cpuFrequency_("N/A"), cpuTemperature_("N/A"), disconnectTimeout_(60), shutdownTimeout_(0), disableShutdown_(false), disableScreenOff_(false), debugMode_(false), hotspotEnabled_(false), bluetoothAutoPair_(false), trackTitle_(""), albumName_(""), artistName_(""), albumArtPath_(""), isPlaying_(false)
+                    : QObject(parent), configuration_(std::move(configuration)), clockTimer_(new QTimer(this)), systemInfoTimer_(new QTimer(this)), currentTime_("00:00"), networkSSID_(""), networkConnectionType_("Not Connected"), wifiIP_(""), bluetoothConnected_(false), wifiConnected_(false), volume_(80), use24HourFormat_(false), timeWithSeconds_("00:00:00"), amPm_(""), freeMemory_("N/A"), usedMemory_("N/A"), cpuFrequency_("N/A"), cpuTemperature_("N/A"), cpuUsage_("N/A"), uptime_("N/A"), disconnectTimeout_(60), shutdownTimeout_(0), disableShutdown_(false), disableScreenOff_(false), debugMode_(false), hotspotEnabled_(false), bluetoothAutoPair_(false), trackTitle_(""), albumName_(""), artistName_(""), albumArtPath_(""), isPlaying_(false)
                 {
-                    // Load persisted clock format preference
-                    QFile clockFmtFile("/tmp/.openauto_clockformat");
-                    if (clockFmtFile.open(QIODevice::ReadOnly))
+                    // Clock format and debug mode live in openauto.ini so they
+                    // survive a reboot (/tmp is cleared on this image).
+                    if (configuration_)
                     {
-                        QString val = QString::fromUtf8(clockFmtFile.readAll()).trimmed();
-                        clockFmtFile.close();
-                        use24HourFormat_ = (val != "12");
+                        use24HourFormat_ = configuration_->use24HourFormat();
+                        debugMode_ = configuration_->debugMode();
                     }
 
                     // Read initial system volume from amixer
@@ -149,9 +148,6 @@ namespace f1x
                         QString disScreen = configuration_->getCSValue("DISCONNECTION_SCREEN_POWEROFF_DISABLE");
                         disableScreenOff_ = (disScreen == "1");
 
-                        QString debug = configuration_->getCSValue("DEBUG_MODE");
-                        debugMode_ = (debug == "1");
-
                         QString hotspot = configuration_->getCSValue("ENABLE_HOTSPOT");
                         hotspotEnabled_ = (hotspot == "1");
 
@@ -160,6 +156,9 @@ namespace f1x
                     }
 
                     OPENAUTO_LOG(info) << "[UIBackend] Initialized with full property support";
+                    OPENAUTO_LOG(info) << "[UIBackend] Clock " << timeWithSeconds_.toStdString()
+                                       << (amPm_.isEmpty() ? "" : " ") << amPm_.toStdString()
+                                       << " (24h=" << (use24HourFormat_ ? "on" : "off") << ")";
 
                     // Enumerate audio devices
                     enumerateAudioDevices();
@@ -174,18 +173,12 @@ namespace f1x
                 // ========== Clock/Time Getters ==========
                 QString UIBackend::currentTime() const
                 {
-                    if (use24HourFormat_)
-                        return QDateTime::currentDateTime().toString("HH:mm");
-                    else
-                        return QDateTime::currentDateTime().toString("h:mm");
+                    return currentTime_;
                 }
 
                 QString UIBackend::currentTimeWithSeconds() const
                 {
-                    if (use24HourFormat_)
-                        return QDateTime::currentDateTime().toString("HH:mm:ss");
-                    else
-                        return QDateTime::currentDateTime().toString("h:mm:ss");
+                    return timeWithSeconds_;
                 }
 
                 QString UIBackend::currentDate() const
@@ -195,10 +188,7 @@ namespace f1x
 
                 QString UIBackend::amPm() const
                 {
-                    if (use24HourFormat_)
-                        return "";
-                    else
-                        return QDateTime::currentDateTime().toString("AP");
+                    return amPm_;
                 }
 
                 bool UIBackend::use24HourFormat() const
@@ -464,6 +454,11 @@ namespace f1x
                     return freeMemory_;
                 }
 
+                QString UIBackend::usedMemory() const
+                {
+                    return usedMemory_;
+                }
+
                 QString UIBackend::cpuFrequency() const
                 {
                     return cpuFrequency_;
@@ -472,6 +467,24 @@ namespace f1x
                 QString UIBackend::cpuTemperature() const
                 {
                     return cpuTemperature_;
+                }
+
+                QString UIBackend::cpuUsage() const
+                {
+                    return cpuUsage_;
+                }
+
+                QString UIBackend::uptime() const
+                {
+                    return uptime_;
+                }
+
+                QString UIBackend::debugInfo() const
+                {
+                    if (!debugMode_)
+                        return QString();
+                    return QString("CPU %1 %2  RAM %3")
+                        .arg(cpuTemperature_, cpuUsage_, usedMemory_);
                 }
 
                 int UIBackend::disconnectTimeout() const
@@ -548,17 +561,21 @@ namespace f1x
                     {
                         use24HourFormat_ = value;
 
-                        // Persist the preference
-                        QFile clockFmtFile("/tmp/.openauto_clockformat");
-                        if (clockFmtFile.open(QIODevice::WriteOnly | QIODevice::Truncate))
+                        // Persist in openauto.ini, not /tmp: the board clears
+                        // /tmp on every reboot.
+                        if (configuration_)
                         {
-                            clockFmtFile.write(value ? "24" : "12");
-                            clockFmtFile.close();
+                            configuration_->use24HourFormat(value);
+                            configuration_->save();
                         }
 
                         updateClock();
                         emit use24HourFormatChanged();
                         emit currentTimeChanged();
+                        emit currentTimeWithSecondsChanged();
+                        OPENAUTO_LOG(info) << "[UIBackend] Clock format set to "
+                                           << (value ? "24h" : "12h")
+                                           << ", now " << (timeWithSeconds_ + " " + amPm_).toStdString();
                     }
                 }
 
@@ -848,7 +865,19 @@ namespace f1x
 
                 void UIBackend::setDebugMode(bool value)
                 {
+                    if (debugMode_ == value)
+                        return;
+
                     debugMode_ = value;
+                    if (configuration_)
+                    {
+                        configuration_->debugMode(value);
+                        configuration_->save();
+                    }
+
+                    // Refresh the cached readings so a page opened right after
+                    // the switch flips shows real values instead of "N/A".
+                    updateSystemInfo();
                     emit settingsChanged();
                 }
 
@@ -1049,27 +1078,107 @@ namespace f1x
                 // ========== Timer Slots ==========
                 void UIBackend::updateClock()
                 {
-                    QString newTime = use24HourFormat_
-                                          ? QDateTime::currentDateTime().toString("HH:mm")
-                                          : QDateTime::currentDateTime().toString("h:mm");
-                    if (currentTime_ != newTime)
+                    // Compute every clock string from one reading so the hour
+                    // digits and the AM/PM suffix can never disagree.
+                    //
+                    // NOTE: Qt only uses a 12-hour clock for "h"/"hh" when the
+                    // *same* format string also contains "AP"/"A". Formatting
+                    // "h:mm:ss" on its own renders 24-hour digits (this is why
+                    // the clock used to read "14:41 PM"). Build the 12-hour
+                    // strings explicitly instead.
+                    const QDateTime now = QDateTime::currentDateTime();
+                    const QTime time = now.time();
+
+                    QString newTime;
+                    QString newTimeWithSeconds;
+                    QString newAmPm;
+                    if (use24HourFormat_)
                     {
-                        currentTime_ = newTime;
-                        emit currentTimeChanged();
+                        newTime = time.toString("HH:mm");
+                        newTimeWithSeconds = time.toString("HH:mm:ss");
                     }
+                    else
+                    {
+                        int hour12 = time.hour() % 12;
+                        if (hour12 == 0)
+                            hour12 = 12;
+                        const QString minute = QString("%1").arg(time.minute(), 2, 10, QChar('0'));
+                        const QString second = QString("%1").arg(time.second(), 2, 10, QChar('0'));
+                        newTime = QString("%1:%2").arg(hour12).arg(minute);
+                        newTimeWithSeconds = newTime + ":" + second;
+                        newAmPm = time.toString("AP");
+                    }
+
+                    const bool minuteChanged = currentTime_ != newTime;
+                    if (minuteChanged)
+                        currentTime_ = newTime;
+                    // amPm uses currentTimeChanged as its notify signal, so a
+                    // midnight/noon rollover has to be signalled too.
+                    const bool amPmChanged = amPm_ != newAmPm;
+                    amPm_ = newAmPm;
                     // The home clock shows seconds, so refresh it on every
                     // one-second tick instead of waiting for the minute to change.
+                    timeWithSeconds_ = newTimeWithSeconds;
+                    if (minuteChanged || amPmChanged)
+                        emit currentTimeChanged();
                     emit currentTimeWithSecondsChanged();
                 }
 
                 void UIBackend::updateSystemInfo()
                 {
-                    // Free memory
+                    // Memory. sysinfo reports values in mem_unit-sized blocks.
                     struct sysinfo info;
                     if (sysinfo(&info) == 0)
                     {
-                        long freeMB = info.freeram / 1024 / 1024;
+                        const quint64 unit = info.mem_unit ? info.mem_unit : 1;
+                        const quint64 totalBytes = static_cast<quint64>(info.totalram) * unit;
+                        const quint64 freeBytes = static_cast<quint64>(info.freeram) * unit;
+                        const quint64 totalMB = totalBytes / 1024 / 1024;
+                        const quint64 freeMB = freeBytes / 1024 / 1024;
                         freeMemory_ = QString::number(freeMB) + " MB";
+                        usedMemory_ = QString::number(totalMB - freeMB) + " MB";
+
+                        const quint64 seconds = info.uptime;
+                        const quint64 days = seconds / 86400;
+                        const quint64 hours = (seconds % 86400) / 3600;
+                        const quint64 minutes = (seconds % 3600) / 60;
+                        if (days > 0)
+                            uptime_ = QString("%1d %2h %3m").arg(days).arg(hours).arg(minutes);
+                        else if (hours > 0)
+                            uptime_ = QString("%1h %2m").arg(hours).arg(minutes);
+                        else
+                            uptime_ = QString("%1m").arg(minutes);
+                    }
+
+                    // CPU load, derived from the delta between two /proc/stat
+                    // samples. The first call only seeds the counters.
+                    QFile statFile("/proc/stat");
+                    if (statFile.open(QIODevice::ReadOnly))
+                    {
+                        const QByteArray line = statFile.readLine();
+                        statFile.close();
+                        const QList<QByteArray> fields = line.simplified().split(' ');
+                        if (fields.size() >= 5 && fields.at(0) == "cpu")
+                        {
+                            quint64 total = 0;
+                            for (int i = 1; i < fields.size(); ++i)
+                                total += fields.at(i).toULongLong();
+                            const quint64 idle = fields.at(4).toULongLong();
+                            if (prevCpuTotal_ > 0 && total > prevCpuTotal_)
+                            {
+                                const quint64 deltaTotal = total - prevCpuTotal_;
+                                const quint64 deltaIdle = idle - prevCpuIdle_;
+                                const int percent = static_cast<int>(
+                                    (100.0 * (deltaTotal - deltaIdle)) / deltaTotal + 0.5);
+                                cpuUsage_ = QString::number(percent) + "%";
+                            }
+                            else if (cpuUsage_ == "N/A")
+                            {
+                                cpuUsage_ = "0%";
+                            }
+                            prevCpuTotal_ = total;
+                            prevCpuIdle_ = idle;
+                        }
                     }
 
                     // CPU frequency

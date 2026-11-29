@@ -25,6 +25,21 @@ Item {
         }
     }
 
+    // Debug readout: CPU temperature, load and RAM in the top-right corner.
+    // Hidden unless Debug Mode is enabled in Settings -> General.
+    Text {
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.topMargin: 16
+        anchors.rightMargin: 24
+        text: typeof backend !== "undefined" ? backend.debugInfo : ""
+        visible: text !== ""
+        font.pixelSize: Theme.fontSizeMedium
+        font.family: Theme.fontFamily
+        font.weight: Font.Light
+        color: Theme.textSecondary
+    }
+
     // Centered clock + date
     Column {
         anchors.centerIn: parent
