@@ -37,6 +37,17 @@ BluetoothManager::BluetoothManager(
   retryTimer_.setInterval(kRetryIntervalMs);
   connect(&retryTimer_, &QTimer::timeout, this, &BluetoothManager::tryStart);
 
+  // Wireless projection needs the phone to reach this unit over a network it
+  // can join. On this board there is no usable Wi-Fi (the ESP module is dead
+  // and Android Auto wants 5 GHz), so the RFCOMM advertisement stays off by
+  // default. Without it the phone does not keep showing "select Android Auto
+  // on your vehicle screen". Set [Wireless] WirelessEnabled=true to re-enable.
+  wirelessProjectionEnabled_ =
+      configuration_ != nullptr && configuration_->getWirelessProjectionEnabled();
+  if (!wirelessProjectionEnabled_) {
+    OPENAUTO_LOG(info) << "[BluetoothManager] wireless projection disabled; RFCOMM advertising off";
+  }
+
   // Give bluetoothd a moment on a cold boot: autoapp may be started before the
   // adapter is powered.
   QTimer::singleShot(1500, this, &BluetoothManager::tryStart);
@@ -105,7 +116,7 @@ void BluetoothManager::tryStart() {
     return;
   }
 
-  if (!serviceStarted_) {
+  if (!serviceStarted_ && wirelessProjectionEnabled_) {
     startService();
     if (!serviceStarted_ && attempts_ < kMaxStartAttempts) {
       retryTimer_.start();
@@ -117,6 +128,9 @@ void BluetoothManager::tryStart() {
 }
 
 void BluetoothManager::startService() {
+  if (!wirelessProjectionEnabled_) {
+    return;
+  }
   if (androidBluetoothServer_ == nullptr) {
     androidBluetoothServer_ =
         std::make_unique<AndroidBluetoothServer>(configuration_, this);

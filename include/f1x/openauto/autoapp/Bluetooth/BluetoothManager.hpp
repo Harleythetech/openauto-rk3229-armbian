@@ -36,7 +36,8 @@ namespace f1x::openauto::autoapp::bluetooth {
 //   * powers the adapter on and makes it discoverable/pairable,
 //   * registers the pairing agent (NoInputNoOutput, Just Works),
 //   * listens on the Android Auto RFCOMM service so a paired phone can hand
-//     over to Android Auto over the network.
+//     over to Android Auto over the network (only when wireless projection is
+//     enabled in the configuration).
 //
 // Everything is best-effort: a missing adapter or a stopped bluetoothd must
 // never stop the head unit from running. Startup is retried so autoapp can be
@@ -71,6 +72,7 @@ class BluetoothManager : public QObject {
   QTimer retryTimer_;
   int attempts_ = 0;
   bool serviceStarted_ = false;
+  bool wirelessProjectionEnabled_ = false;
 };
 
 }  // namespace f1x::openauto::autoapp::bluetooth
