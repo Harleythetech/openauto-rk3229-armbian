@@ -496,6 +496,13 @@ Item {
                 }
             }
 
+            Text {
+                text: "Driving side is sent to Android Auto and applied when it next connects."
+                font.pixelSize: Theme.fontSizeSmall
+                font.family: Theme.fontFamily
+                color: Theme.textSecondary
+            }
+
             Item {
                 width: 1
                 height: Theme.spacing

@@ -177,7 +177,19 @@ namespace f1x {
 
           aap_protobuf::service::control::message::ServiceDiscoveryResponse serviceDiscoveryResponse;
           serviceDiscoveryResponse.mutable_channels()->Reserve(256);
-          serviceDiscoveryResponse.set_driver_position(aap_protobuf::service::control::message::DriverPosition::DRIVER_POSITION_RIGHT);
+          // The driving side tells the phone which way round to lay out its
+          // own UI (home/mic order, split-screen side). It must follow the
+          // LHD/RHD setting instead of assuming right-hand drive.
+          const bool leftHandDrive =
+              configuration_ != nullptr &&
+              configuration_->getHandednessOfTrafficType() ==
+                  configuration::HandednessOfTrafficType::LEFT_HAND_DRIVE;
+          serviceDiscoveryResponse.set_driver_position(
+              leftHandDrive
+                  ? aap_protobuf::service::control::message::DriverPosition::DRIVER_POSITION_LEFT
+                  : aap_protobuf::service::control::message::DriverPosition::DRIVER_POSITION_RIGHT);
+          OPENAUTO_LOG(info) << "[AndroidAutoEntity] Driver position: "
+                             << (leftHandDrive ? "left" : "right");
           // serviceDiscoveryResponse.set_can_play_native_media_during_vr(false); // Deprecated function removed
           serviceDiscoveryResponse.set_display_name("Crankshaft-NG");
           serviceDiscoveryResponse.set_probe_for_support(false);
