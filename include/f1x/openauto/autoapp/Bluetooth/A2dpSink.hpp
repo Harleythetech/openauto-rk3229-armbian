@@ -27,6 +27,8 @@
 #include <QString>
 #include <QVariantMap>
 
+class QTimer;
+
 namespace f1x::openauto::autoapp::bluetooth {
 
 // A2DP sink (org.bluez.MediaEndpoint1).
@@ -54,6 +56,12 @@ class A2dpSink : public QObject {
 
   bool isStreaming() const { return running_.load(); }
 
+  // Acquires the configured transport again. BlueZ only hands the stream to a
+  // sink once the phone reports "playing" (transport state "pending") and
+  // suspends the stream five seconds after START if it is not acquired again,
+  // so this also has to run on every Play, not just on the first SetConfiguration.
+  void retryAcquireNow();
+
  public slots:
   // org.bluez.MediaEndpoint1
   QByteArray SelectConfiguration(const QByteArray& capabilities);
@@ -62,7 +70,9 @@ class A2dpSink : public QObject {
   void Release();
 
  private:
-  void acquireTransport(const QString& transportPath, int attempt);
+  void acquireTransport(const QString& transportPath);
+  QString queryTransportState() const;
+  void watchTransportState();
   void startStream(int fd, uint16_t readMtu);
   void stopStream();
   void streamLoop();
@@ -70,6 +80,12 @@ class A2dpSink : public QObject {
   QString adapterPath_;
   QDBusObjectPath transport_;
   bool registered_ = false;
+
+  QTimer* stateTimer_ = nullptr;
+  QString transportState_;
+  qint64 lastAcquireMs_ = 0;
+  bool acquiring_ = false;
+  int idleTicks_ = 0;
 
   std::thread thread_;
   std::atomic<bool> running_{false};

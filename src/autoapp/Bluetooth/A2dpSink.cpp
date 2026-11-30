@@ -20,13 +20,17 @@
 #include <f1x/openauto/autoapp/Audio/SoftwareVolume.hpp>
 #include <QDBusArgument>
 #include <QDBusMessage>
+#include <QDBusPendingCallWatcher>
 #include <QDBusUnixFileDescriptor>
+#include <QDBusVariant>
+#include <QDateTime>
 #include <QTimer>
 #include <QVariant>
 #include <alsa/asoundlib.h>
 #include <poll.h>
 #include <unistd.h>
 #include <cerrno>
+#include <chrono>
 #include <cstring>
 #include <vector>
 
@@ -164,7 +168,16 @@ void writePcm(snd_pcm_t* pcm, const uint8_t* data, int frames) {
 
 }  // namespace
 
-A2dpSink::A2dpSink(QObject* parent) : QObject(parent) {}
+A2dpSink::A2dpSink(QObject* parent) : QObject(parent) {
+  // BlueZ only lets a sink acquire the transport while the phone reports
+  // "playing" (MediaTransport1.State == "pending"). Watch that state; when the
+  // phone starts a new track, acquire again so bluetoothd hands over the
+  // stream instead of suspending it five seconds after the phone's START.
+  stateTimer_ = new QTimer(this);
+  stateTimer_->setInterval(1000);
+  connect(stateTimer_, &QTimer::timeout, this, [this]() { watchTransportState(); });
+  stateTimer_->start();
+}
 
 A2dpSink::~A2dpSink() { unregister(); }
 
@@ -264,24 +277,34 @@ QByteArray A2dpSink::SelectConfiguration(const QByteArray& capabilities) {
     frequency = 0x80;
   }
 
-  // Channel mode: joint stereo (best quality), then stereo, dual channel, mono.
+  // Channel mode bits are the ones BlueZ uses in a2dp-codec-sbc.c:
+  // 0x08 mono, 0x04 dual channel, 0x02 stereo, 0x01 joint stereo. The previous
+  // mapping picked 0x08 thinking it was joint stereo, so every phone streamed
+  // in mono at half the bitrate.
   const uint8_t modes = caps[0] & 0x0F;
   uint8_t mode = 0x01;
-  if (modes & 0x08) {
-    mode = 0x08;
-  } else if (modes & 0x04) {
-    mode = 0x04;
+  if (modes & 0x01) {
+    mode = 0x01;
   } else if (modes & 0x02) {
     mode = 0x02;
+  } else if (modes & 0x04) {
+    mode = 0x04;
+  } else if (modes & 0x08) {
+    mode = 0x08;
   }
 
+  // Block length bits: 0x80 four blocks, 0x40 eight, 0x20 twelve, 0x10 sixteen.
+  // Sixteen blocks keeps the packet rate low, which the RK3229 copes with far
+  // better than four-block frames.
   uint8_t blocks = 0x10;
-  if (caps[1] & 0x80) {
-    blocks = 0x80;
-  } else if (caps[1] & 0x40) {
-    blocks = 0x40;
+  if (caps[1] & 0x10) {
+    blocks = 0x10;
   } else if (caps[1] & 0x20) {
     blocks = 0x20;
+  } else if (caps[1] & 0x40) {
+    blocks = 0x40;
+  } else if (caps[1] & 0x80) {
+    blocks = 0x80;
   }
   const uint8_t subbands = (caps[1] & 0x08) ? 0x08 : 0x04;
   const uint8_t allocation = (caps[1] & 0x01) ? 0x01 : 0x02;
@@ -322,7 +345,16 @@ void A2dpSink::SetConfiguration(const QDBusObjectPath& transport,
   }
 
   transport_ = transport;
-  acquireTransport(transport.path(), 0);
+  transportState_.clear();
+  lastAcquireMs_ = 0;
+  idleTicks_ = 0;
+
+  // Do not acquire here. BlueZ moves the transport to "pending" only when the
+  // phone's AVRCP status becomes "playing"; acquiring before that starts the
+  // stream from the wrong side and leaves it without an owner, so bluetoothd
+  // suspends it five seconds after the phone begins sending. watchTransportState()
+  // acquires as soon as the transport actually becomes pending.
+  OPENAUTO_LOG(info) << "[A2dpSink] waiting for the phone to start playing";
 }
 
 void A2dpSink::ClearConfiguration(const QDBusObjectPath& transport) {
@@ -343,17 +375,84 @@ void A2dpSink::ClearConfiguration(const QDBusObjectPath& transport) {
     bus.call(call, QDBus::Block, 2000);
   }
   transport_ = QDBusObjectPath();
+  transportState_.clear();
+  lastAcquireMs_ = 0;
 }
 
 void A2dpSink::Release() {
   OPENAUTO_LOG(info) << "[A2dpSink] endpoint released by bluetoothd";
   stopStream();
   transport_ = QDBusObjectPath();
+  transportState_.clear();
+  lastAcquireMs_ = 0;
   registered_ = false;
 }
 
-void A2dpSink::acquireTransport(const QString& transportPath, int attempt) {
+QString A2dpSink::queryTransportState() const {
+  if (transport_.path().isEmpty()) {
+    return QString();
+  }
+
+  QDBusConnection bus = QDBusConnection::systemBus();
+  if (!bus.isConnected()) {
+    return QString();
+  }
+
+  QDBusMessage call = QDBusMessage::createMethodCall(
+      QString::fromLatin1(kBluezService), transport_.path(),
+      QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Get"));
+  call << QString::fromLatin1(kMediaTransportInterface) << QStringLiteral("State");
+
+  const QDBusMessage reply = bus.call(call, QDBus::Block, 500);
+  if (reply.type() == QDBusMessage::ErrorMessage || reply.arguments().isEmpty()) {
+    return QString();
+  }
+  return reply.arguments().first().value<QDBusVariant>().variant().toString();
+}
+
+void A2dpSink::watchTransportState() {
+  const QString state = queryTransportState();
+  if (state.isEmpty()) {
+    return;
+  }
+
+  if (state != transportState_) {
+    OPENAUTO_LOG(info) << "[A2dpSink] transport state " << state.toStdString();
+    transportState_ = state;
+  }
+
+  if (state == QStringLiteral("pending")) {
+    // "pending" means the phone is playing but no sink owns the transport.
+    // Acquire now: this cancels bluetoothd's five second suspend timer.
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (!acquiring_ && now - lastAcquireMs_ >= 1200) {
+      retryAcquireNow();
+    }
+  } else if (state == QStringLiteral("idle")) {
+    // The phone paused (or released) the stream; stop holding ALSA open, but
+    // only after it stays idle for a few ticks so AVRCP status flaps do not
+    // tear the stream down mid-song.
+    if (running_.load() && ++idleTicks_ >= 3) {
+      stopStream();
+      idleTicks_ = 0;
+    }
+  } else {
+    idleTicks_ = 0;
+  }
+}
+
+void A2dpSink::retryAcquireNow() {
+  if (transport_.path().isEmpty() || acquiring_) {
+    return;
+  }
+  acquiring_ = true;
+  lastAcquireMs_ = QDateTime::currentMSecsSinceEpoch();
+  acquireTransport(transport_.path());
+}
+
+void A2dpSink::acquireTransport(const QString& transportPath) {
   if (transportPath.isEmpty() || transport_.path() != transportPath) {
+    acquiring_ = false;
     return;
   }
 
@@ -362,39 +461,59 @@ void A2dpSink::acquireTransport(const QString& transportPath, int attempt) {
       QString::fromLatin1(kBluezService), transportPath,
       QString::fromLatin1(kMediaTransportInterface), QStringLiteral("Acquire"));
 
-  const QDBusMessage reply = bus.call(call, QDBus::Block, 3000);
-  if (reply.type() == QDBusMessage::ErrorMessage || reply.arguments().isEmpty()) {
-    if (attempt < 6) {
-      QTimer::singleShot(300, this, [this, transportPath, attempt]() {
-        acquireTransport(transportPath, attempt + 1);
-      });
-      return;
-    }
-    OPENAUTO_LOG(warning) << "[A2dpSink] could not acquire transport "
-                          << transportPath.toStdString() << ": "
-                          << reply.errorMessage().toStdString();
-    return;
-  }
+  // Async: Acquire can take a while when bluetoothd is still handshaking, and
+  // this runs from the UI thread's state watcher.
+  auto* watcher = new QDBusPendingCallWatcher(bus.asyncCall(call, 6000), this);
+  connect(watcher, &QDBusPendingCallWatcher::finished, this,
+          [this, watcher, transportPath]() {
+            watcher->deleteLater();
+            acquiring_ = false;
 
-  const QDBusUnixFileDescriptor descriptor =
-      qdbus_cast<QDBusUnixFileDescriptor>(reply.arguments().at(0));
-  if (!descriptor.isValid()) {
-    OPENAUTO_LOG(warning) << "[A2dpSink] transport returned an invalid file descriptor.";
-    return;
-  }
+            const QDBusMessage reply = watcher->reply();
+            if (reply.type() == QDBusMessage::ErrorMessage ||
+                reply.arguments().isEmpty()) {
+              // NotAuthorized is normal until the phone reports "playing"; the
+              // state watcher retries.
+              OPENAUTO_LOG(debug) << "[A2dpSink] Acquire rejected: "
+                                  << reply.errorMessage().toStdString();
+              return;
+            }
+            if (transport_.path() != transportPath) {
+              return;
+            }
 
-  const int fd = ::dup(descriptor.fileDescriptor());
-  if (fd < 0) {
-    OPENAUTO_LOG(warning) << "[A2dpSink] could not duplicate transport fd: "
-                          << std::strerror(errno);
-    return;
-  }
+            const QDBusUnixFileDescriptor descriptor =
+                qdbus_cast<QDBusUnixFileDescriptor>(reply.arguments().at(0));
+            if (!descriptor.isValid()) {
+              OPENAUTO_LOG(warning)
+                  << "[A2dpSink] transport returned an invalid file descriptor.";
+              return;
+            }
 
-  const uint16_t mtu =
-      reply.arguments().size() > 1
-          ? static_cast<uint16_t>(reply.arguments().at(1).toUInt())
-          : 0;
-  startStream(fd, mtu);
+            const int fd = ::dup(descriptor.fileDescriptor());
+            if (fd < 0) {
+              OPENAUTO_LOG(warning) << "[A2dpSink] could not duplicate transport fd: "
+                                    << std::strerror(errno);
+              return;
+            }
+
+            const uint16_t mtu =
+                reply.arguments().size() > 1
+                    ? static_cast<uint16_t>(reply.arguments().at(1).toUInt())
+                    : 0;
+
+            if (running_.load() && fd_ >= 0) {
+              // The reader already owns this transport socket. Keeping it
+              // avoids an audible gap; the new descriptor only satisfies
+              // BlueZ's ownership bookkeeping.
+              ::close(fd);
+              OPENAUTO_LOG(info) << "[A2dpSink] transport re-acquired, stream kept";
+              return;
+            }
+
+            OPENAUTO_LOG(info) << "[A2dpSink] transport acquired";
+            startStream(fd, mtu);
+          });
 }
 
 void A2dpSink::startStream(int fd, uint16_t readMtu) {
@@ -436,6 +555,9 @@ void A2dpSink::streamLoop() {
   snd_pcm_t* pcm = openOutputPcm();
   std::vector<uint8_t> output;
   bool announced = false;
+  quint64 receivedBytes = 0;
+  quint64 writtenFrames = 0;
+  auto lastStats = std::chrono::steady_clock::now();
 
   if (decoder == nullptr || avcodec_open2(decoder, codec, nullptr) < 0 ||
       frame == nullptr || packet == nullptr) {
@@ -450,12 +572,15 @@ void A2dpSink::streamLoop() {
       if (errno == EINTR) {
         continue;
       }
+      OPENAUTO_LOG(warning) << "[A2dpSink] poll failed: " << std::strerror(errno);
       break;
     }
     if (ready == 0) {
       continue;
     }
     if (!(descriptor.revents & POLLIN)) {
+      OPENAUTO_LOG(info) << "[A2dpSink] transport closed (revents "
+                         << descriptor.revents << ")";
       break;
     }
 
@@ -465,10 +590,21 @@ void A2dpSink::streamLoop() {
       if (errno == EINTR || errno == EAGAIN) {
         continue;
       }
+      OPENAUTO_LOG(warning) << "[A2dpSink] transport read failed: "
+                            << std::strerror(errno);
       break;
     }
     if (received == 0) {
+      OPENAUTO_LOG(info) << "[A2dpSink] transport reached end of stream";
       break;
+    }
+    receivedBytes += static_cast<quint64>(received);
+
+    const auto now = std::chrono::steady_clock::now();
+    if (now - lastStats >= std::chrono::seconds(15)) {
+      OPENAUTO_LOG(info) << "[A2dpSink] stream stats: rx=" << receivedBytes
+                         << " bytes, out=" << writtenFrames << " frames";
+      lastStats = now;
     }
     if (received < 12) {
       continue;
@@ -588,6 +724,7 @@ void A2dpSink::streamLoop() {
               swr_convert(resampler, &outData, capacity + 32, inputs, frame->nb_samples);
           if (converted > 0 && pcm != nullptr) {
             writePcm(pcm, output.data(), converted);
+            writtenFrames += static_cast<quint64>(converted);
           }
 
           av_frame_unref(frame);
@@ -609,7 +746,8 @@ void A2dpSink::streamLoop() {
   av_frame_free(&frame);
   avcodec_free_context(&decoder);
   running_ = false;
-  OPENAUTO_LOG(info) << "[A2dpSink] streaming stopped";
+  OPENAUTO_LOG(info) << "[A2dpSink] streaming stopped (rx=" << receivedBytes
+                     << " bytes, out=" << writtenFrames << " frames)";
 }
 
 }  // namespace f1x::openauto::autoapp::bluetooth

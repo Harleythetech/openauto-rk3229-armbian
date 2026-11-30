@@ -577,12 +577,17 @@ void BluetoothManager::refreshMedia(const QVariantMap& playerProps) {
   // is not a change; the UI interpolates it between polls. A jump while paused
   // (the phone seeked) is a real change.
   const bool playingNow = (status == QStringLiteral("playing"));
+  const bool startedPlaying = playingNow && !mediaPlaying_;
   const bool pausedPositionMoved = !mediaPlaying_ && position != mediaPositionMs_;
-  const bool metaChanged =
+  // The log follows the track identity, not every position tick, otherwise a
+  // stream that reports a fresh Position each poll would spam the journal.
+  const bool identityChanged =
       mediaPlayerPath_ != path || mediaTitle_ != title ||
       mediaArtist_ != artist || mediaAlbum_ != album ||
-      mediaArtUrl_ != artUrl || mediaDurationMs_ != duration ||
       mediaPlaying_ != playingNow;
+  const bool metaChanged =
+      identityChanged || mediaArtUrl_ != artUrl ||
+      mediaDurationMs_ != duration;
 
   mediaPlayerPath_ = path;
   mediaTitle_ = title;
@@ -594,13 +599,19 @@ void BluetoothManager::refreshMedia(const QVariantMap& playerProps) {
   mediaPositionMs_ = position;
   mediaPositionStampMs_ = QDateTime::currentMSecsSinceEpoch();
 
-  if (metaChanged) {
+  if (identityChanged) {
     OPENAUTO_LOG(info) << "[BluetoothManager] media: " << title.toStdString()
                        << " by " << artist.toStdString()
                        << (mediaPlaying_ ? " (playing)" : " (paused)");
   }
   if (metaChanged || pausedPositionMoved) {
     emit mediaChanged();
+  }
+
+  // The phone often starts the A2DP stream after it flips to "playing". If
+  // our first Acquire lost that race, re-run the handshake now.
+  if (startedPlaying && a2dpSink_ != nullptr) {
+    a2dpSink_->retryAcquireNow();
   }
 }
 
@@ -941,6 +952,9 @@ void BluetoothManager::runMediaMethod(const QString& method) {
   if (method == QStringLiteral("Play")) {
     mediaPlaying_ = true;
     mediaPositionStampMs_ = QDateTime::currentMSecsSinceEpoch();
+    if (a2dpSink_ != nullptr) {
+      a2dpSink_->retryAcquireNow();
+    }
     emit mediaChanged();
   } else if (method == QStringLiteral("Pause")) {
     mediaPlaying_ = false;
