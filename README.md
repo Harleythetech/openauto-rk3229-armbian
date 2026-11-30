@@ -1,198 +1,258 @@
-# OpenAuto for RK3229/Rockchip
+# OpenAuto for RK3229 / Rockchip
 
-Fork of OpenAuto optimized for Rockchip RK3229 (and similar) ARM devices running Armbian.
+Turn a cheap RK3229 TV box running Armbian into a wired Android Auto head unit.
 
-### Description
+This is a fork of [OpenAuto](https://github.com/opencardev/openauto) tuned for Rockchip RK3229-class hardware: hardware H.264 decode, EGLFS/DRM output, the stock IR remote, onboard WiFi and Bluetooth in a single process.
 
-OpenAuto is an AndroidAuto(tm) headunit emulator based on aasdk library and Qt libraries. This fork is specifically optimized for Rockchip SoCs with hardware video decoding via V4L2/KMS.
+**Latest release:** [oark322x-3.3.0](https://github.com/Harleythetech/openauto-rk3229-armbian/releases/tag/oark322x-3.3.0) · *not an OS image — it is an installer bundle for a freshly flashed Armbian rk322x-box install.*
 
-### Features
+---
 
-- **Custom FFmpeg Backend** - Uses Jock's experimental builds (v4l2request/v4l2drmprime) for hardware H.264 decoding on Rockchip/Allwinner SoCs.
-- **KMS/DRM video output** - direct rendering without compositor overhead.
-- **RtAudio Audio I/O** - Replaces PulseAudio/QtAudio for lower latency audio handling.
-- **LinuxFB Default** - Targeted for Linux Framebuffer by default for embedded performance.
-- 480p -> 1080p 60 FPS support
-- Audio playback from all audio channels (Media, System and Speech)
-- Touchscreen input
-- Bluetooth support
-- Automatic launch after device hotplug
-- Automatic detection of connected Android devices
-- Wireless (WiFi) mode via head unit server
+## What this is
 
-### Supported Hardware
+- Android Auto over **USB** (wired). No wireless Android Auto.
+- A self-contained QML UI built for a **1280×720** panel and a **d-pad IR remote**, with touch and USB keyboard support.
+- H.264 decoded by **RKVDEC through `v4l2-request`**, handed to **FFmpeg DRM** for low-latency output on a 4-core Cortex-A7.
+- **Bluetooth inside `autoapp`** — pairing agent, A2DP sink and the Android Auto RFCOMM service all live in one process. There is no separate `openauto-btservice` to manage.
+- **Onboard WiFi** (ESP8089, 2.4 GHz) with a full settings page: scan, connect, forget, hidden networks.
 
-- **Rockchip RK3229** (primary target)
-- Other Rockchip SoCs with rkvdec (RK3328, RK3399, etc.)
-- Any ARM device with V4L2 stateless H.264 decoder and KMS/DRM support
+It is not a certified product. It is a working reference build for this hardware.
 
-### Requirements
+## Tested setup
 
-- **Hardware**: Rockchip RK3229/RK3328/RK3399 (or similar with stateless V4L2 decoder).
-- **RAM**: 1GB or more recommended.
-- **OS**: Armbian (Bookworm or Trixie).
-- **Kernel Config**: CMA (Contiguous Memory Allocator) **MUST** be set to **256MB** in `/boot/armbianEnv.txt`.
-- **System Dependencies**:
-  - FFmpeg (custom build with `v4l2request` & `v4l2drmprime` patches)
-  - Qt5 with Multimedia widgets
-  - ALSA (libasound2)
-  - libdrm
-  - **Abseil C++ Library**
-  - **Protobuf 30.x** (protoc compiler and libraries)
-  - **[aasdk](https://github.com/opencardev/aasdk)** (install before compiling OpenAuto)
+| | |
+|---|---|
+| Box | MXQ_RK3229_EMCP_V4.0 — RK3229, 1 GB RAM, 8 GB eMMC, Mali-400MP2 |
+| OS | Armbian 24.2.5, board `rk322x-box`, branch `current` |
+| Kernel | `6.6.22-current-rockchip` (lima, `v4l2-request`/RKVDEC, `gpio_ir_recv`) |
+| Display | 1280×720 HDMI, EGLFS |
+| Input | Stock RK322x IR remote (NEC) |
+| WiFi | Onboard ESP8089, 2.4 GHz only, 26 MHz crystal |
+| Bluetooth | TP-Link UB500 USB dongle (RTL8761BU) |
 
-### Getting Started
+Other Rockchip SoCs with a stateless V4L2 H.264 decoder and KMS/DRM should work, but they are untested. See [Known limits](#known-limits).
 
-#### 1. Download Armbian
+## Features
 
-Download the Armbian image for RK322x-box:
+**Video and audio**
+- Hardware H.264 decode (RKVDEC via `v4l2-request`) with FFmpeg DRM output.
+- 480p → 1080p, up to 60 FPS, depending on the phone and the source.
+- Audio for the Media, System and Speech channels through RtAudio/ALSA (`dmix`).
+- EGLFS on KMS/DRM — no compositor in the path.
 
-- [Armbian RK322x-box Archive](https://armbian.hosthatch.com/archive/rk322x-box/archive/)
+**Bluetooth and media**
+- Pair from the phone; the head unit runs the pairing agent.
+- A2DP sink with the stream kept owned so playback does not cut out.
+- The phone's own volume is honoured instead of being overdriven.
+- Media controls drive phone playback; the music page detects the audio source.
+- One-line system notifications for Bluetooth connections/media, USB drives and Android Auto.
 
-#### 2. Enable V4L2 Hardware Decoding
+**WiFi**
+- Radio on/off, live adapter status and IP address.
+- Scan with security, signal and saved state; the list re-polls every 15 s.
+- Connect / Disconnect per network, two-tap **Forget** for saved profiles.
+- **Hidden Network** join for SSIDs the scan cannot see.
+- On-screen keyboard for passphrases, driven by the d-pad or touch.
+- The status bar shows the connected SSID, hidden networks included.
 
-The V4L2 stateless decoder requires additional setup. Follow this guide to enable hardware video decoding:
+**UI and boot**
+- Full-screen QML UI scaled for 1280×720, car-sized buttons and sliders.
+- LHD/RHD: the local UI mirrors for right-hand drive and the choice is sent to Android Auto.
+- 12/24-hour clock, real debug category, volume and DPI sliders.
+- `openauto-app.service` starts at boot with `Restart=always`.
+- Automatic launch on Android device hotplug.
 
-- [V4L2-request Hardware Video Decoding for Rockchip/Allwinner](https://forum.armbian.com/topic/32449-repository-for-v4l2request-hardware-video-decoding-rockchip-allwinner/)
+**Installer**
+- One command for a freshly flashed board; idempotent, safe to re-run.
+- Installs the runtime, Qt/QML/BlueZ/Mesa, aasdk/aap_protobuf, EGLFS/ALSA/IR config and the systemd units.
+- Ships the ESP8089 WiFi power-sequencing overlay and the RTL8761BU firmware + initramfs hook.
+- Runs a board preflight (`check-board.sh`) and names anything the image is missing.
 
-This is required for hardware video decoding to work properly.
+## Install
 
-### Building
-
-For detailed build instructions including dependencies and cross-compilation, see **[BUILD.md](BUILD.md)**.
-
-#### Quick Start (Native Build on Device)
+Flash an Armbian image for **rk322x-box**, boot it and get it on the network. Then:
 
 ```bash
-# Install dependencies and build
-./build.sh release --auto-deps --package
-# Install dependencies and build
+wget https://github.com/Harleythetech/openauto-rk3229-armbian/releases/download/oark322x-3.3.0/openauto-rk3229.tar.gz
+tar -xzf openauto-rk3229.tar.gz
+sudo bash openauto/install-openauto.sh
+sudo reboot
+```
+
+The installer needs internet for `apt`. Reboot once at the end so the SDIO WiFi power sequencing takes effect.
+
+Upgrading an existing 3.1.0 / 3.2.x install is the same command: binaries are replaced in place and your `openauto.ini` is left alone.
+
+### Installer options
+
+```
+--gui-user USER    Account that owns the config and gets render/video groups
+                   (default: the first regular user, i.e. the first-boot account)
+--config-dir DIR   Where openauto.ini lives (default: that user's home)
+```
+
+If the config directory is not the path baked into the shipped unit, the installer writes a systemd drop-in with the right `WorkingDirectory`.
+
+### After install
+
+```bash
+systemctl status openauto-app
+journalctl -u openauto-app -f
+```
+
+The app runs as root from `/usr/bin/autoapp`, with `WorkingDirectory` pointing at the config directory so `openauto.ini` resolves next to it. Most settings are editable in the UI; `openauto.ini` holds the rest and is safe to edit while the unit is stopped.
+
+## WiFi
+
+Many RK322x boxes use an **ESP8089** SDIO WiFi chip. With the 6.6.x kernel the stock device tree powers it through only one of its three enable pins and with no power-on delay. Because the MMC host is non-removable, the kernel tries once and gives up:
+
+```
+mmc1: Failed to initialize a non-removable card
+```
+
+`wlan0` then never appears. This is a device-tree problem, not a driver or firmware problem — `esp8089.ko` and the `eagle_fw` blobs are already in `armbian-firmware`.
+
+The installer adds `rk322x-wlan-pwrseq.dtbo`: the newer upstream sequencing (GPIO2 PD2, PD5, PD3 plus a 100 ms delay) as a U-Boot overlay, enabled in `/boot/armbianEnv.txt`, along with `esp8089 crystal=1` for the 26 MHz part.
+
+After a reboot:
+
+```bash
+dmesg | grep -i mmc1
+ip -br link show wlan0
+```
+
+### Standalone fix for other boards
+
+If you only want the WiFi fix, or you run another RK322x box with the same ESP8089 wiring, use the standalone script instead of the full installer:
+
+```bash
+sudo bash scripts/rk322x-esp8089-wifi-fix.sh
+sudo bash scripts/rk322x-esp8089-wifi-fix.sh --crystal 40   # 40 MHz board
+sudo bash scripts/rk322x-esp8089-wifi-fix.sh --reboot
+sudo bash scripts/rk322x-esp8089-wifi-fix.sh --remove       # undo
+```
+
+It is self-contained (embedded DTS plus a prebuilt `.dtbo` fallback), merge-tests the overlay before touching `/boot`, skips boards that already drive two or more power GPIOs, and is safe to re-run.
+
+## Bluetooth
+
+Bluetooth is handled **inside `autoapp`**. `openauto-btservice.service` ships disabled and should stay that way.
+
+Pairing is phone-initiated: open the phone's Bluetooth settings and pair with the head unit. Settings → Bluetooth shows the adapter and paired devices.
+
+The bundled **RTL8761BU** firmware and initramfs hook cover the TP-Link UB500. The installer deliberately does **not** install Debian's `firmware-realtek`, which conflicts with `armbian-firmware`.
+
+Do not assume the box has working onboard Bluetooth. A supported USB dongle is the tested path.
+
+## Controls
+
+The stock RK322x IR remote works in both Android Auto and the local UI:
+
+| Key | Action |
+|---|---|
+| D-pad | Move focus / navigate |
+| OK | Activate the focused item |
+| Back / Return | Pop the current page, dismiss an overlay |
+| Erase | Backspace in the on-screen keyboard |
+| Home | Go to the main page |
+| Menu | Open Settings |
+| Vol + / − / Mute | Volume |
+
+Settings → WiFi and passphrase entry are fully reachable with the d-pad: **Menu → navigate down to the adapter section → Right**.
+
+## Building
+
+Full instructions live in **[BUILD.md](BUILD.md)** (dependencies, native build, Docker cross-build).
+
+### Docker cross-build (recommended)
+
+Builds armhf on an x86 host without QEMU slowness:
+
+```powershell
+./scripts/build-docker.ps1
+```
+
+Artefacts land in `dist/` (`autoapp`, `btservice`, runtime bundle, release tarball).
+
+### Native build on the board
+
+```bash
 ./build.sh release --auto-deps --package
 ```
 
-#### Docker Build (QEMU armv7 Emulation)
-
-You can build the project for ARMv7 on an x86 machine using Docker with QEMU emulation.
-
-1.  **Install QEMU User Static**:
-    ```bash
-    docker run --rm --privileged multiarch/qemu-user-static --reset -p yes
-    ```
-
-2.  **Build using Docker**:
-    ```bash
-    # Build the Docker image (compiles OpenAuto)
-    docker build --platform linux/arm/v7 -t openauto .
-    ```
-
-    *Note: This ensures all dependencies (including Abseil, Protobuf 30.x, and AASDK) are correctly installed in the build environment.*
-
-#### Cross-Compilation
+### Cross-compilation
 
 ```bash
-# Set up ARM toolchain
 export CROSS_COMPILE=arm-linux-gnueabihf-
-
-# Build with FFmpeg DRM video output (default)
 mkdir build && cd build
-cmake -DCMAKE_BUILD_TYPE=Release \
-      -DNOPI=ON \
-      -DUSE_FFMPEG_DRM=ON \
-      ..
+cmake -DCMAKE_BUILD_TYPE=Release -DNOPI=ON -DUSE_FFMPEG_DRM=ON ..
 make -j$(nproc)
 make package
 ```
 
-### ALSA Configuration
+## Deploy and release
 
-Create `/etc/asound.conf` for audio output (HDMI example):
+| Script | Purpose |
+|---|---|
+| `scripts/build-docker.ps1` | Cross-build armhf binaries into `dist/` |
+| `scripts/deploy-board.ps1` | Copy the build to a board and run the installer |
+| `scripts/deploy-board-remote.sh` | Board-side installer (deps, libs, units, preflight) |
+| `scripts/install-openauto.sh` | Entry point shipped in the release tarball |
+| `scripts/make-release.ps1` | Assemble `openauto-rk3229.tar.gz` from `dist/` |
+| `scripts/check-board.sh` | Preflight: binaries, aasdk SONAME, FFmpeg/v4l2request, DRM, EGLFS, IR |
+| `scripts/rk322x-esp8089-wifi-fix.sh` | Standalone ESP8089 fix for other boards |
+
+`check-board.sh` checks for the failure modes that are otherwise silent — the binary either refuses to start, or starts and decodes in software while looking fine.
+
+## Troubleshooting
+
+**`wlan0` missing**
+Check `dmesg | grep -i mmc1`. If the card fails to initialise, the overlay is not active: confirm `wlan-pwrseq` is in `overlays=` in `/boot/armbianEnv.txt` and reboot.
+
+**WiFi page is empty**
+Confirm `nmcli -t -f WIFI general` reports `enabled`. The page re-polls every 15 s; Scan forces a fresh list.
+
+**No video / black screen**
+Check `journalctl -u openauto-app`. If EGLFS cannot get DRM master, a display manager may be holding it — the installer disables `lightdm`, `gdm3`, `sddm` and `ly` when present.
+
+**Bluetooth does not pair**
+`openauto-btservice.service` must be disabled; check that `bluetooth.service` is running and the dongle is present (`bluetoothctl list`, `bluetoothctl show`).
+
+**App does not start at boot**
+`systemctl status openauto-app` and `journalctl -u openauto-app -b`. The unit runs from `/usr/bin/autoapp` as root with `Restart=always`.
+
+## Repository layout
 
 ```
-pcm.!default {
-    type asym
-    playback.pcm "plug_dmix_hdmi"
-    capture.pcm "plug_null"
-}
-
-ctl.!default {
-    type hw
-    card 0
-}
-
-pcm.plug_dmix_hdmi {
-    type plug
-    slave.pcm "dmix_hdmi"
-}
-
-pcm.plug_null {
-    type plug
-    slave.pcm "null"
-}
-
-pcm.dmix_hdmi {
-    type dmix
-    ipc_key 1024
-    ipc_perm 0666
-    slave {
-        pcm {
-            type hw
-            card 0
-            device 0
-        }
-        format S16_LE
-        rate 48000
-        channels 2
-        period_size 512
-        buffer_size 4096
-    }
-    bindings {
-        0 0
-        1 1
-    }
-}
+assets/            QML UI, icons, resources.qrc
+src/autoapp/       UI, services, Bluetooth, video, wifi (WifiManager)
+include/           public headers
+packaging/         systemd units, udev, IR keymap, DTS overlay, firmware
+scripts/           build, deploy, install, release and preflight tooling
+docs/              build and hardware notes
 ```
 
-### Running
+## Known limits
 
-```bash
-# Stop display manager to free DRM resources
-sudo systemctl stop lightdm
+- **WiFi is 2.4 GHz only.** The ESP8089 has no 5 GHz radio.
+- **Android Auto is wired USB.** There is no wireless AA.
+- **Bluetooth needs a supported dongle.** UB500/RTL8761BU is the tested one.
+- The WiFi overlay assumes the ESP8089 enable pins are wired as on the MXQ EMCP v4.0. The standalone script checks for that and refuses to modify a board that already drives the pins itself.
+- 1 GB RAM is enough for the UI and projection, but this is a 2016-era Cortex-A7, not a phone.
+- Other RK322x boards may need a different `led-conf` overlay, DDR configuration or power-pin mapping.
 
-# Run autoapp
-./autoapp
-```
+## License
 
-### DRM/KMS Configuration
+GNU GPLv3. See [LICENSE](LICENSE).
 
-The default configuration uses:
+_Android Auto is a registered trademark of Google Inc._
 
-- Connector 46 (HDMI-A-1)
-- Plane 31 (Primary plane)
-
-To find your device's configuration:
-
-```bash
-modetest -M rockchip -c  # List connectors
-modetest -M rockchip -p  # List planes
-```
-
-### License
-
-GNU GPLv3
-
-_AndroidAuto is registered trademark of Google Inc._
-
-### Credits
+## Credits
 
 - Original [OpenAuto](https://github.com/opencardev/openauto) by f1x.studio
 - [aasdk](https://github.com/opencardev/aasdk) library
+- Armbian `rk322x-box` target and its maintainers
 
-### Known Issues
+## Disclaimer
 
-- **FFmpeg Backend Cursor**: The mouse cursor is currently not visible when using the FFmpeg video backend.
-- **Backend Selection**: Logic may default to Qt video output if FFmpeg/DRM initialization fails silently.
-- **System Audio**: Enabled by default and cannot be disabled via UI.
-
-### Disclaimer
-
-**This software is not certified by Google Inc. It is created for R&D purposes and may not work as expected. Do not use while driving. You use this software at your own risk.**
+This software is not certified by Google Inc. It is created for R&D purposes and may not work as expected. **Do not use while driving.** You use this software at your own risk.
