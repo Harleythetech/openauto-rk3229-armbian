@@ -581,7 +581,7 @@ Item {
             }
             RemoteSlider {
                 id: screenDPISlider
-                width: parent.width - Theme.spacing * 2
+                width: parent.width
                 from: 100
                 to: 300
                 stepSize: 10
@@ -828,7 +828,7 @@ Item {
             }
             RemoteSlider {
                 id: volumeSliderSetting
-                width: Math.min(parent.width - Theme.spacing * 2, 400)
+                width: parent.width
                 from: 0
                 to: 100
                 stepSize: 1
