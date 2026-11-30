@@ -29,9 +29,12 @@
 #include <alsa/asoundlib.h>
 #include <poll.h>
 #include <unistd.h>
+#include <algorithm>
 #include <cerrno>
 #include <chrono>
+#include <cmath>
 #include <cstring>
+#include <string>
 #include <vector>
 
 extern "C" {
@@ -135,14 +138,41 @@ snd_pcm_t* openOutputPcm() {
   return nullptr;
 }
 
-void writePcm(snd_pcm_t* pcm, const uint8_t* data, int frames) {
+// AVRCP absolute volume is 0..127 in 0.5 dB steps, where 127 is 0 dB. Convert
+// it to the 0..256 fixed point gain SoftwareVolume expects.
+int transportVolumeGain(int volume) {
+  if (volume <= 0) {
+    return 0;
+  }
+  if (volume >= 127) {
+    return 256;
+  }
+  const double db = (volume - 127) * 0.5;
+  const long amplitude = std::lround(std::pow(10.0, db / 20.0) * 256.0);
+  return static_cast<int>(std::clamp(amplitude, 0L, 256L));
+}
+
+void writePcm(snd_pcm_t* pcm, const uint8_t* data, int frames, int extraGain,
+              uint32_t& peak, uint64_t& clipped) {
   // The SBC decoder buffer is ours for the duration of this call, so the gain
   // is applied in place before handing the samples to ALSA.
-  audio::SoftwareVolume::apply(
-      reinterpret_cast<int16_t*>(const_cast<uint8_t*>(data)),
-      frames * kOutChannels);
+  int16_t* samples = reinterpret_cast<int16_t*>(const_cast<uint8_t*>(data));
+  const int sampleCount = frames * kOutChannels;
 
-  const int16_t* samples = reinterpret_cast<const int16_t*>(data);
+  for (int i = 0; i < sampleCount; ++i) {
+    const int value = samples[i];
+    const uint32_t magnitude =
+        static_cast<uint32_t>(value < 0 ? -value : value);
+    if (magnitude > peak) {
+      peak = magnitude;
+    }
+    if (magnitude >= 32700) {
+      ++clipped;
+    }
+  }
+
+  audio::SoftwareVolume::apply(samples, sampleCount, extraGain);
+
   int remaining = frames;
 
   while (remaining > 0) {
@@ -348,6 +378,17 @@ void A2dpSink::SetConfiguration(const QDBusObjectPath& transport,
   transportState_.clear();
   lastAcquireMs_ = 0;
   idleTicks_ = 0;
+  transportVolume_.store(127);
+
+  // The phone tells BlueZ its volume through AVRCP; BlueZ republishes it as
+  // MediaTransport1.Volume. Track it through PropertiesChanged and pick up the
+  // current value once.
+  connectTransportSignals(transport.path());
+  const QVariantMap current = queryTransportProperties();
+  const auto initial = current.constFind(QStringLiteral("Volume"));
+  if (initial != current.constEnd()) {
+    updateTransportVolume(initial.value());
+  }
 
   // Do not acquire here. BlueZ moves the transport to "pending" only when the
   // phone's AVRCP status becomes "playing"; acquiring before that starts the
@@ -377,6 +418,8 @@ void A2dpSink::ClearConfiguration(const QDBusObjectPath& transport) {
   transport_ = QDBusObjectPath();
   transportState_.clear();
   lastAcquireMs_ = 0;
+  transportVolume_.store(127);
+  disconnectTransportSignals();
 }
 
 void A2dpSink::Release() {
@@ -385,33 +428,124 @@ void A2dpSink::Release() {
   transport_ = QDBusObjectPath();
   transportState_.clear();
   lastAcquireMs_ = 0;
+  transportVolume_.store(127);
+  disconnectTransportSignals();
   registered_ = false;
 }
 
-QString A2dpSink::queryTransportState() const {
+QVariantMap A2dpSink::queryTransportProperties() const {
   if (transport_.path().isEmpty()) {
-    return QString();
+    return {};
   }
 
   QDBusConnection bus = QDBusConnection::systemBus();
   if (!bus.isConnected()) {
-    return QString();
+    return {};
   }
 
+  // One round trip returns both State and Volume.
   QDBusMessage call = QDBusMessage::createMethodCall(
       QString::fromLatin1(kBluezService), transport_.path(),
-      QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Get"));
-  call << QString::fromLatin1(kMediaTransportInterface) << QStringLiteral("State");
+      QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("GetAll"));
+  call << QString::fromLatin1(kMediaTransportInterface);
 
   const QDBusMessage reply = bus.call(call, QDBus::Block, 500);
   if (reply.type() == QDBusMessage::ErrorMessage || reply.arguments().isEmpty()) {
-    return QString();
+    return {};
   }
-  return reply.arguments().first().value<QDBusVariant>().variant().toString();
+
+  QVariantMap properties =
+      qdbus_cast<QVariantMap>(reply.arguments().value(0));
+  return properties;
+}
+
+void A2dpSink::updateTransportVolume(const QVariant& raw) {
+  // a{sv} values can arrive wrapped in a QDBusVariant depending on the path.
+  QVariant value = raw;
+  if (value.userType() == qMetaTypeId<QDBusVariant>()) {
+    value = value.value<QDBusVariant>().variant();
+  }
+
+  bool ok = false;
+  const int volume = value.toInt(&ok);
+  if (!ok) {
+    return;
+  }
+
+  const int clamped = std::clamp(volume, 0, 127);
+  if (clamped == transportVolume_.load()) {
+    return;
+  }
+  transportVolume_.store(clamped);
+
+  // AVRCP absolute volume is 0..127 in 0.5 dB steps, 127 = 0 dB.
+  const double db = (clamped - 127) * 0.5;
+  OPENAUTO_LOG(info) << "[A2dpSink] phone volume " << clamped << "/127 ("
+                     << (clamped == 0 ? std::string("-inf")
+                                      : std::to_string(static_cast<int>(std::lround(db))))
+                     << " dB)";
+}
+
+void A2dpSink::onTransportPropertiesChanged(const QString& interfaceName,
+                                            const QVariantMap& changedProperties,
+                                            const QStringList& invalidatedProperties) {
+  if (interfaceName != QString::fromLatin1(kMediaTransportInterface)) {
+    return;
+  }
+  if (invalidatedProperties.contains(QStringLiteral("Volume"))) {
+    // Keep the last value; BlueZ re-emits the real one when it is known.
+    return;
+  }
+  const auto it = changedProperties.constFind(QStringLiteral("Volume"));
+  if (it != changedProperties.constEnd()) {
+    updateTransportVolume(it.value());
+  }
+}
+
+void A2dpSink::connectTransportSignals(const QString& transportPath) {
+  if (transportPath.isEmpty()) {
+    return;
+  }
+  if (signalsTransportPath_ == transportPath) {
+    return;
+  }
+
+  disconnectTransportSignals();
+
+  const bool connected = QDBusConnection::systemBus().connect(
+      QString::fromLatin1(kBluezService), transportPath,
+      QStringLiteral("org.freedesktop.DBus.Properties"),
+      QStringLiteral("PropertiesChanged"), this,
+      SLOT(onTransportPropertiesChanged(QString, QVariantMap, QStringList)));
+  if (connected) {
+    signalsTransportPath_ = transportPath;
+  }
+}
+
+void A2dpSink::disconnectTransportSignals() {
+  if (signalsTransportPath_.isEmpty()) {
+    return;
+  }
+  QDBusConnection::systemBus().disconnect(
+      QString::fromLatin1(kBluezService), signalsTransportPath_,
+      QStringLiteral("org.freedesktop.DBus.Properties"),
+      QStringLiteral("PropertiesChanged"), this,
+      SLOT(onTransportPropertiesChanged(QString, QVariantMap, QStringList)));
+  signalsTransportPath_.clear();
 }
 
 void A2dpSink::watchTransportState() {
-  const QString state = queryTransportState();
+  const QVariantMap properties = queryTransportProperties();
+  if (properties.isEmpty()) {
+    return;
+  }
+
+  const auto volume = properties.constFind(QStringLiteral("Volume"));
+  if (volume != properties.constEnd()) {
+    updateTransportVolume(volume.value());
+  }
+
+  const QString state = properties.value(QStringLiteral("State")).toString();
   if (state.isEmpty()) {
     return;
   }
@@ -557,6 +691,8 @@ void A2dpSink::streamLoop() {
   bool announced = false;
   quint64 receivedBytes = 0;
   quint64 writtenFrames = 0;
+  uint32_t peak = 0;
+  uint64_t clipped = 0;
   auto lastStats = std::chrono::steady_clock::now();
 
   if (decoder == nullptr || avcodec_open2(decoder, codec, nullptr) < 0 ||
@@ -603,8 +739,12 @@ void A2dpSink::streamLoop() {
     const auto now = std::chrono::steady_clock::now();
     if (now - lastStats >= std::chrono::seconds(15)) {
       OPENAUTO_LOG(info) << "[A2dpSink] stream stats: rx=" << receivedBytes
-                         << " bytes, out=" << writtenFrames << " frames";
+                         << " bytes, out=" << writtenFrames << " frames, peak="
+                         << peak << ", clipped=" << clipped << ", phone volume="
+                         << transportVolume_.load() << "/127";
       lastStats = now;
+      peak = 0;
+      clipped = 0;
     }
     if (received < 12) {
       continue;
@@ -723,7 +863,8 @@ void A2dpSink::streamLoop() {
           const int converted =
               swr_convert(resampler, &outData, capacity + 32, inputs, frame->nb_samples);
           if (converted > 0 && pcm != nullptr) {
-            writePcm(pcm, output.data(), converted);
+            writePcm(pcm, output.data(), converted,
+                     transportVolumeGain(transportVolume_.load()), peak, clipped);
             writtenFrames += static_cast<quint64>(converted);
           }
 

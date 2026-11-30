@@ -25,6 +25,7 @@
 #include <QDBusObjectPath>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <QVariantMap>
 
 class QTimer;
@@ -71,7 +72,10 @@ class A2dpSink : public QObject {
 
  private:
   void acquireTransport(const QString& transportPath);
-  QString queryTransportState() const;
+  QVariantMap queryTransportProperties() const;
+  void updateTransportVolume(const QVariant& raw);
+  void connectTransportSignals(const QString& transportPath);
+  void disconnectTransportSignals();
   void watchTransportState();
   void startStream(int fd, uint16_t readMtu);
   void stopStream();
@@ -87,10 +91,21 @@ class A2dpSink : public QObject {
   bool acquiring_ = false;
   int idleTicks_ = 0;
 
+  // Phone volume from org.bluez.MediaTransport1.Volume (0..127, 127 = 0 dB).
+  // Phones that use AVRCP absolute volume keep their own output at full scale
+  // and expect the sink to attenuate, so this has to be applied here.
+  QString signalsTransportPath_;
+  std::atomic<int> transportVolume_{127};
+
   std::thread thread_;
   std::atomic<bool> running_{false};
   int fd_ = -1;
   uint16_t readMtu_ = 0;
+
+ private slots:
+  void onTransportPropertiesChanged(const QString& interfaceName,
+                                    const QVariantMap& changedProperties,
+                                    const QStringList& invalidatedProperties);
 };
 
 }  // namespace f1x::openauto::autoapp::bluetooth

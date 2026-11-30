@@ -40,8 +40,19 @@ int SoftwareVolume::gain() {
 }
 
 void SoftwareVolume::apply(int16_t* samples, int sampleCount) {
-  const int gain = SoftwareVolume::gain();
-  if (samples == nullptr || gain >= kUnity) {
+  apply(samples, sampleCount, kUnity);
+}
+
+void SoftwareVolume::apply(int16_t* samples, int sampleCount, int extraGain) {
+  if (samples == nullptr) {
+    return;
+  }
+
+  int gain = SoftwareVolume::gain();
+  if (extraGain < kUnity) {
+    gain = (gain * std::clamp(extraGain, 0, kUnity) + 128) >> 8;
+  }
+  if (gain >= kUnity) {
     return;
   }
   if (gain <= 0) {
@@ -55,8 +66,19 @@ void SoftwareVolume::apply(int16_t* samples, int sampleCount) {
 }
 
 void SoftwareVolume::apply(int32_t* samples, int sampleCount) {
-  const int gain = SoftwareVolume::gain();
-  if (samples == nullptr || gain >= kUnity) {
+  apply(samples, sampleCount, kUnity);
+}
+
+void SoftwareVolume::apply(int32_t* samples, int sampleCount, int extraGain) {
+  if (samples == nullptr) {
+    return;
+  }
+
+  int gain = SoftwareVolume::gain();
+  if (extraGain < kUnity) {
+    gain = (gain * std::clamp(extraGain, 0, kUnity) + 128) >> 8;
+  }
+  if (gain >= kUnity) {
     return;
   }
   if (gain <= 0) {

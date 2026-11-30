@@ -39,6 +39,12 @@ class SoftwareVolume {
   // In-place gain for interleaved signed 32-bit samples.
   static void apply(int32_t* samples, int sampleCount);
 
+  // Same, with a second gain in the 0..256 range (256 = no extra attenuation)
+  // multiplied into the configured percent. Used by the Bluetooth A2DP path to
+  // follow the phone's own volume slider on top of the head unit volume.
+  static void apply(int16_t* samples, int sampleCount, int extraGain);
+  static void apply(int32_t* samples, int sampleCount, int extraGain);
+
  private:
   // 0..256, where 256 is unity gain.
   static int gain();
