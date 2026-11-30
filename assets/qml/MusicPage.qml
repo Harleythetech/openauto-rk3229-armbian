@@ -11,9 +11,34 @@ Item {
 
     signal openFileBrowser
 
-    // Which audio source the page is driving: the local file player or the
-    // paired phone via AVRCP (Bluetooth).
-    property bool bluetoothSource: false
+    // Which audio source the page drives, detected automatically: the side that
+    // started playing last wins, and pausing keeps showing the same side. If a
+    // phone is connected when the page opens, its media is shown; otherwise the
+    // local player.
+    property bool btAvailable: typeof backend !== "undefined" && backend.bluetoothMediaAvailable
+    // A connected phone can advertise a player with no track loaded; only treat
+    // it as the source once it actually reports something to show.
+    property bool btHasMedia: btAvailable && typeof backend !== "undefined" && backend.bluetoothMediaTitle !== ""
+    property bool btPlaying: btHasMedia && typeof backend !== "undefined" && backend.bluetoothMediaPlaying
+    property bool localPlaying: typeof audioPlayer !== "undefined" && audioPlayer.playing
+    property bool preferBluetooth: false
+    property bool bluetoothSource: btHasMedia && preferBluetooth
+
+    Component.onCompleted: preferBluetooth = btHasMedia && !localPlaying
+    onBtPlayingChanged: {
+        if (btPlaying) preferBluetooth = true
+        else if (localPlaying) preferBluetooth = false
+    }
+    onLocalPlayingChanged: {
+        if (localPlaying) preferBluetooth = false
+        else if (btPlaying) preferBluetooth = true
+    }
+    onBtHasMediaChanged: {
+        // Phone connected or started reporting a track: follow it unless the
+        // local player is running. Player gone: drop back to local files.
+        if (!btHasMedia) preferBluetooth = false
+        else if (!localPlaying) preferBluetooth = true
+    }
 
     onBluetoothSourceChanged: {
         if (bluetoothSource && typeof backend !== "undefined")
@@ -57,62 +82,6 @@ Item {
         font.family: Theme.fontFamily
         font.weight: Font.ExtraLight
         color: Theme.textPrimary
-    }
-
-    // Source selector: local files or the paired phone's media (AVRCP).
-    Row {
-        anchors.top: parent.top
-        anchors.left: parent.left
-        anchors.topMargin: 16
-        anchors.leftMargin: 32
-        spacing: 12
-
-        Rectangle {
-            width: 210
-            height: 56
-            radius: 28
-            color: !root.bluetoothSource ? Theme.primaryColor : Qt.rgba(1, 1, 1, 0.1)
-            border.width: 1
-            border.color: Qt.rgba(1, 1, 1, 0.2)
-
-            Text {
-                anchors.centerIn: parent
-                text: "Local"
-                font.pixelSize: Theme.fontSizeSmall
-                font.family: Theme.fontFamily
-                color: "#FFFFFF"
-            }
-
-            MouseArea {
-                anchors.fill: parent
-                onClicked: root.bluetoothSource = false
-            }
-        }
-
-        Rectangle {
-            property bool btAvailable: typeof backend !== "undefined" && backend.bluetoothMediaAvailable
-            width: 210
-            height: 56
-            radius: 28
-            color: root.bluetoothSource ? Theme.primaryColor : Qt.rgba(1, 1, 1, 0.1)
-            border.width: 1
-            border.color: Qt.rgba(1, 1, 1, 0.2)
-            opacity: btAvailable ? 1.0 : 0.4
-
-            Text {
-                anchors.centerIn: parent
-                text: "Bluetooth"
-                font.pixelSize: Theme.fontSizeSmall
-                font.family: Theme.fontFamily
-                color: "#FFFFFF"
-            }
-
-            MouseArea {
-                anchors.fill: parent
-                enabled: parent.btAvailable
-                onClicked: root.bluetoothSource = true
-            }
-        }
     }
 
     // Back arrow (left side of album art)
@@ -353,18 +322,17 @@ Item {
         // We set spacing to 0 and use "Item" spacers to push buttons apart evenly
         spacing: 0
 
-        // 1. Folder Button
+        // 1. Folder Button (browse local files; starting one switches the page
+        // over from Bluetooth automatically)
         Image {
             width: 48
             height: 48
             source: Theme.imgPath + "File.png"
             fillMode: Image.PreserveAspectFit
             anchors.verticalCenter: parent.verticalCenter
-            opacity: root.bluetoothSource ? 0.3 : 1.0
             MouseArea {
                 anchors.fill: parent
                 anchors.margins: -20
-                enabled: !root.bluetoothSource
                 onClicked: root.openFileBrowser()
             }
         }
