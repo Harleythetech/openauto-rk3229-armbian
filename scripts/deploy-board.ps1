@@ -154,6 +154,7 @@ $uploads = @(
     (Join-Path $repoRoot "packaging\initramfs\rtl8761bu-initramfs-firmware"),
     (Join-Path $repoRoot "packaging\firmware\rtl_bt\rtl8761bu_fw.bin"),
     (Join-Path $repoRoot "packaging\firmware\rtl_bt\rtl8761bu_config.bin"),
+    (Join-Path $repoRoot "packaging\dts\rk322x-wlan-pwrseq.dtbo"),
     (Join-Path $PSScriptRoot "check-board.sh"),
     (Join-Path $PSScriptRoot "deploy-board-remote.sh")
 ) | ForEach-Object { [IO.Path]::GetFullPath($_) }

@@ -9,6 +9,8 @@
 Dockerfile*     text eol=lf
 packaging/initramfs/*  text eol=lf
 packaging/firmware/**  -text
+packaging/dts/*.dts    text eol=lf
+packaging/dts/*.dtbo   -text
 
 # Shell scripts and configs installed on the target.
 packaging/debian/*  text eol=lf

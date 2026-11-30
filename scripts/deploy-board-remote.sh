@@ -8,7 +8,7 @@
 # Run as root. Expects a staging directory (default /tmp/oa-deploy) containing:
 #   autoapp  btservice  openauto-runtime.tar.gz  eglfs.json  check-board.sh
 #   rk322x-01.toml  openauto-app.service  rtl8761bu-initramfs-firmware
-#   rtl8761bu_fw.bin  rtl8761bu_config.bin
+#   rtl8761bu_fw.bin  rtl8761bu_config.bin  rk322x-wlan-pwrseq.dtbo
 #   (rk322x-01.toml is the IR keymap for the stock remote)
 #
 # Usage: sudo bash deploy-board-remote.sh [STAGE_DIR] [GUI_USER]
@@ -163,6 +163,37 @@ if [ -f /lib/firmware/rtl_bt/rtl8761bu_fw.bin ]; then
     fi
 fi
 systemctl daemon-reload
+
+# SDIO WiFi (ESP8089, MXQ_RK3229_EMCP_V4.0). The rk322x-box.dtsi shipped with
+# this 6.6.22 kernel drives only GPIO2_PD2 as the chip's power enable and has no
+# power-on delay. The ESP8089 needs PD2 + PD5 + PD3 and about 100ms before it
+# answers, so mmc1 otherwise gives up with
+#   "mmc1: Failed to initialize a non-removable card"
+# and there is no wlan0. This overlay backports the newer upstream power
+# sequencing. It only takes effect after a reboot.
+if [ -f "$STAGE/rk322x-wlan-pwrseq.dtbo" ]; then
+    install -d -m 0755 /boot/dtb/overlay
+    install -m 0644 "$STAGE/rk322x-wlan-pwrseq.dtbo" /boot/dtb/overlay/
+    ENV=/boot/armbianEnv.txt
+    if [ -f "$ENV" ] && \
+       ! sed -n 's/^overlays=//p' "$ENV" | tr ' ' '\n' | grep -x 'wlan-pwrseq' >/dev/null; then
+        cur="$(sed -n 's/^overlays=//p' "$ENV")"
+        if [ -n "$cur" ]; then
+            sed -i "s|^overlays=.*|overlays=$cur wlan-pwrseq|" "$ENV"
+        elif grep -q '^overlays=' "$ENV"; then
+            sed -i "s|^overlays=.*|overlays=wlan-pwrseq|" "$ENV"
+        else
+            printf 'overlays=wlan-pwrseq\n' >> "$ENV"
+        fi
+        echo "   added wlan-pwrseq to $ENV (WiFi starts after a reboot)"
+    fi
+fi
+
+# The ESP8089 on this board uses a 26MHz crystal. The driver defaults to 40MHz,
+# and with the wrong crystal the chip scans but cannot associate. 1 = 26MHz.
+install -d -m 0755 /etc/modprobe.d /etc/modules-load.d
+printf 'options esp8089 crystal=1\n' > /etc/modprobe.d/esp8089.conf
+printf 'esp8089\n' > /etc/modules-load.d/esp8089.conf
 
 # IR keymap. The kernel's rc-rk322x-tvbox table is built for remotes using NEC
 # address 0x4040; the stock box remote uses 0x01, so rc-core decodes scancodes

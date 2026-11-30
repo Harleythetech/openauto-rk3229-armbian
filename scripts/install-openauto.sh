@@ -46,7 +46,8 @@ done
 # installs. Fail before touching the running system if the tarball is short.
 for f in autoapp btservice openauto-runtime.tar.gz eglfs.json check-board.sh \
          rk322x-01.toml openauto-app.service deploy-board-remote.sh \
-         rtl8761bu-initramfs-firmware rtl8761bu_fw.bin rtl8761bu_config.bin; do
+         rtl8761bu-initramfs-firmware rtl8761bu_fw.bin rtl8761bu_config.bin \
+         rk322x-wlan-pwrseq.dtbo; do
     [ -f "$STAGE/$f" ] || { echo "FATAL: $STAGE/$f missing - extract the full release tarball" >&2; exit 1; }
 done
 
@@ -102,3 +103,5 @@ echo ""
 echo "OpenAuto installed. Check it with:"
 echo "  systemctl status openauto-app"
 echo "  journalctl -u openauto-app -f"
+echo ""
+echo "Reboot once to activate the SDIO WiFi power sequencing:  sudo reboot"

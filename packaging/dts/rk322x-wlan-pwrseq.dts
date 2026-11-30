@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+//
+// ESP8089 power sequencing for RK322x boxes.
+//
+// The generic rk322x-box.dtsi in this kernel only drives GPIO2_PD2 as the
+// WiFi power enable and has no power-on delay. Newer upstream device trees
+// drive all three power pins (PD2, PD5, PD3) and wait 100ms after power-on.
+// Without that the ESP8089 never answers on the SDIO bus and the
+// non-removable host gives up with "Failed to initialize a non-removable card".
+
+/dts-v1/;
+/plugin/;
+
+/ {
+	fragment@0 {
+		target-path = "/sdio-pwrseq";
+		__overlay__ {
+			post-power-on-delay-ms = <100>;
+			power-off-delay-us = <100000>;
+			reset-gpios = <&gpio2 26 1>, <&gpio2 29 1>, <&gpio2 27 1>;
+		};
+	};
+};

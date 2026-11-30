@@ -333,6 +333,12 @@ The installer is idempotent and does the whole host setup:
   rebuilds the initrd when needed, so USB Bluetooth works before the root
   filesystem is mounted. The blobs are bundled rather than installed from
   `firmware-realtek`, which conflicts with Armbian's firmware package
+- installs the `rk322x-wlan-pwrseq` overlay and adds it to
+  `/boot/armbianEnv.txt`. The ESP8089 needs GPIO2 PD2/PD5/PD3 and a 100 ms
+  power-on delay; this kernel's DTB only drives PD2, so without the overlay
+  `mmc1` reports "Failed to initialize a non-removable card" and `wlan0` never
+  appears. The 26 MHz crystal option is written to
+  `/etc/modprobe.d/esp8089.conf`. WiFi starts after the first reboot
 - writes a systemd drop-in if `openauto.ini` lives outside
   `/home/harleyyyu`, so the unit runs from the right directory
 - disables a display manager if the image ships one (it would hold DRM master)
