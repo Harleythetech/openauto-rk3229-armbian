@@ -45,7 +45,8 @@ done
 # The release directory must contain exactly what deploy-board-remote.sh
 # installs. Fail before touching the running system if the tarball is short.
 for f in autoapp btservice openauto-runtime.tar.gz eglfs.json check-board.sh \
-         rk322x-01.toml openauto-app.service deploy-board-remote.sh; do
+         rk322x-01.toml openauto-app.service deploy-board-remote.sh \
+         rtl8761bu-initramfs-firmware rtl8761bu_fw.bin rtl8761bu_config.bin; do
     [ -f "$STAGE/$f" ] || { echo "FATAL: $STAGE/$f missing - extract the full release tarball" >&2; exit 1; }
 done
 

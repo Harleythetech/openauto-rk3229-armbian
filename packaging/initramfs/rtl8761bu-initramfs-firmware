@@ -1,0 +1,25 @@
+#!/bin/sh -e
+
+# Realtek RTL8761BU (TP-Link UB500) initramfs support file.
+#
+# btusb is built into this kernel, so USB Bluetooth adapters are probed during
+# initramfs - before the root filesystem (and /lib/firmware) is mounted. If the
+# firmware is not inside the initramfs the hci setup fails with ENOENT
+# ("Direct firmware load for rtl_bt/rtl8761bu_fw.bin failed with error -2")
+# and the adapter stays DOWN with a zero BD address.
+#
+# Copy the firmware in on every update, like the ap6330 hook above.
+
+if [ "$1" = "prereqs" ]; then exit 0; fi
+. /usr/share/initramfs-tools/hook-functions
+
+# Debian's firmware-realtek supplies these. If it is not installed (or this
+# board uses a different adapter), leave the initramfs alone instead of
+# failing the whole build with a missing-file error.
+for fw in rtl8761bu_fw.bin rtl8761bu_config.bin; do
+    [ -f "/lib/firmware/rtl_bt/$fw" ] || exit 0
+done
+
+mkdir -p $DESTDIR/lib/firmware/rtl_bt
+cp /lib/firmware/rtl_bt/rtl8761bu_fw.bin $DESTDIR/lib/firmware/rtl_bt/
+cp /lib/firmware/rtl_bt/rtl8761bu_config.bin $DESTDIR/lib/firmware/rtl_bt/

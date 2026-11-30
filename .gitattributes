@@ -7,6 +7,8 @@
 *.service       text eol=lf
 *.ps1           text eol=crlf
 Dockerfile*     text eol=lf
+packaging/initramfs/*  text eol=lf
+packaging/firmware/**  -text
 
 # Shell scripts and configs installed on the target.
 packaging/debian/*  text eol=lf

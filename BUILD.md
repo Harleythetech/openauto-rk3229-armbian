@@ -329,6 +329,10 @@ The installer is idempotent and does the whole host setup:
   Qt/QML, BlueZ and Mesa packages
 - installs `libaasdk` / `libaap_protobuf`, `autoapp`, `btservice`, `eglfs.json`,
   the ALSA dmix config, the IR keymap and its udev rule
+- installs the RTL8761BU firmware and initramfs hook (TP-Link UB500) and
+  rebuilds the initrd when needed, so USB Bluetooth works before the root
+  filesystem is mounted. The blobs are bundled rather than installed from
+  `firmware-realtek`, which conflicts with Armbian's firmware package
 - writes a systemd drop-in if `openauto.ini` lives outside
   `/home/harleyyyu`, so the unit runs from the right directory
 - disables a display manager if the image ships one (it would hold DRM master)

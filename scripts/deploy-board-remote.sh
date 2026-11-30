@@ -7,7 +7,8 @@
 #
 # Run as root. Expects a staging directory (default /tmp/oa-deploy) containing:
 #   autoapp  btservice  openauto-runtime.tar.gz  eglfs.json  check-board.sh
-#   rk322x-01.toml  openauto-app.service
+#   rk322x-01.toml  openauto-app.service  rtl8761bu-initramfs-firmware
+#   rtl8761bu_fw.bin  rtl8761bu_config.bin
 #   (rk322x-01.toml is the IR keymap for the stock remote)
 #
 # Usage: sudo bash deploy-board-remote.sh [STAGE_DIR] [GUI_USER]
@@ -121,6 +122,45 @@ fi
 if [ -f "$STAGE/openauto-app.service" ]; then
     install -m 0644 "$STAGE/openauto-app.service" \
         /lib/systemd/system/openauto-app.service
+fi
+
+# USB Bluetooth (TP-Link UB500 / RTL8761BU). btusb is built into this kernel,
+# so it probes during initramfs, before /lib/firmware is mounted. Without the
+# firmware inside the initramfs the adapter stays down with a zero BD address.
+#
+# The blobs come from the release, not from firmware-realtek: that package
+# conflicts with Armbian's armbian-firmware and removes the Broadcom firmware
+# this board's combo chip needs.
+if [ -f "$STAGE/rtl8761bu_fw.bin" ] && [ -f "$STAGE/rtl8761bu_config.bin" ]; then
+    install -d -m 0755 /lib/firmware/rtl_bt
+    install -m 0644 "$STAGE/rtl8761bu_fw.bin"      /lib/firmware/rtl_bt/
+    install -m 0644 "$STAGE/rtl8761bu_config.bin" /lib/firmware/rtl_bt/
+fi
+
+# This hook copies the blobs into the initramfs on every rebuild, and does
+# nothing when they are absent (other boards). Only rebuild when the current
+# initrd is missing them.
+HOOK=/etc/initramfs-tools/hooks/rtl8761bu-initramfs-firmware
+if [ -f "$STAGE/rtl8761bu-initramfs-firmware" ]; then
+    install -m 0755 "$STAGE/rtl8761bu-initramfs-firmware" "$HOOK"
+fi
+if [ -f /lib/firmware/rtl_bt/rtl8761bu_fw.bin ]; then
+    initrd="/boot/initrd.img-$(uname -r)"
+    need=0
+    if [ ! -f "$initrd" ]; then
+        need=1
+    elif command -v lsinitramfs >/dev/null 2>&1; then
+        # grep must read to EOF: with pipefail, "grep -q" makes lsinitramfs die
+        # of SIGPIPE and the pipeline reports failure even when it matched.
+        lsinitramfs "$initrd" 2>/dev/null | grep 'rtl8761bu_fw.bin' >/dev/null || need=1
+    elif [ "$initrd" -ot "$HOOK" ]; then
+        need=1
+    fi
+    if [ "$need" -eq 1 ]; then
+        echo "   rebuilding initramfs with the RTL8761BU firmware"
+        update-initramfs -u -k "$(uname -r)" || \
+            echo "   warning: update-initramfs failed; USB Bluetooth may not start at boot"
+    fi
 fi
 systemctl daemon-reload
 
