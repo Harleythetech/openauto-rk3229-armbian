@@ -638,8 +638,8 @@ Item {
                     remoteAdjust(1);
                 }
 
-                width: Math.min(parent.width - Theme.spacing, 400)
-                height: 64
+                width: parent.width
+                height: 72
                 radius: 8
                 color: Qt.rgba(1, 1, 1, 0.1)
                 border.width: remoteFocus ? 2 : 1
@@ -659,7 +659,7 @@ Item {
                     anchors.rightMargin: 12
                     anchors.verticalCenter: parent.verticalCenter
                     text: "▼"
-                    font.pixelSize: 12
+                    font.pixelSize: 18
                     color: Theme.textSecondary
                 }
                 MouseArea {
@@ -684,7 +684,7 @@ Item {
                             model: typeof backend !== "undefined" ? backend.audioOutputDevices : ["Default"]
                             Rectangle {
                                 width: outputDeviceMenu.width
-                                height: 56
+                                height: 64
                                 color: odMouseArea.pressed ? Qt.rgba(1, 1, 1, 0.15) : "transparent"
                                 Text {
                                     anchors.left: parent.left
@@ -741,8 +741,8 @@ Item {
                     remoteAdjust(1);
                 }
 
-                width: Math.min(parent.width - Theme.spacing, 400)
-                height: 64
+                width: parent.width
+                height: 72
                 radius: 8
                 color: Qt.rgba(1, 1, 1, 0.1)
                 border.width: remoteFocus ? 2 : 1
@@ -762,7 +762,7 @@ Item {
                     anchors.rightMargin: 12
                     anchors.verticalCenter: parent.verticalCenter
                     text: "▼"
-                    font.pixelSize: 12
+                    font.pixelSize: 18
                     color: Theme.textSecondary
                 }
                 MouseArea {
@@ -786,7 +786,7 @@ Item {
                             model: typeof backend !== "undefined" ? backend.audioInputDevices : ["Default"]
                             Rectangle {
                                 width: inputDeviceMenu.width
-                                height: 56
+                                height: 64
                                 color: idMouseArea.pressed ? Qt.rgba(1, 1, 1, 0.15) : "transparent"
                                 Text {
                                     anchors.left: parent.left
@@ -1323,68 +1323,66 @@ Item {
                     id: pairedRow
                     property var device: modelData
                     width: bluetoothColumn.width
-                    // Info row plus two full-width buttons; sized from content so
-                    // the card stays tidy when the fonts scale.
-                    height: cardColumn.implicitHeight + 24
+                    height: 80
                     radius: 6
                     color: Qt.rgba(1, 1, 1, 0.03)
 
-                    Column {
-                        id: cardColumn
+                    Rectangle {
                         anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.top: parent.top
-                        anchors.margins: 12
-                        spacing: 10
+                        anchors.leftMargin: 12
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 12
+                        height: 12
+                        radius: 6
+                        color: pairedRow.device.connected ? Theme.successColor : Theme.textSecondary
+                    }
 
-                        Row {
+                    Column {
+                        anchors.left: parent.left
+                        anchors.leftMargin: 36
+                        anchors.right: pairedButtons.left
+                        anchors.rightMargin: 12
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 2
+
+                        Text {
                             width: parent.width
-                            spacing: 10
-
-                            Rectangle {
-                                width: 12
-                                height: 12
-                                radius: 6
-                                anchors.verticalCenter: parent.verticalCenter
-                                color: pairedRow.device.connected ? Theme.successColor : Theme.textSecondary
-                            }
-
-                            Column {
-                                width: parent.width - 22
-                                spacing: 2
-
-                                Text {
-                                    width: parent.width
-                                    text: pairedRow.device.name
-                                    font.pixelSize: Theme.fontSizeMedium
-                                    font.family: Theme.fontFamily
-                                    font.weight: Font.Normal
-                                    color: Theme.textPrimary
-                                    elide: Text.ElideRight
-                                }
-
-                                Text {
-                                    width: parent.width
-                                    text: pairedRow.device.address
-                                    font.pixelSize: Theme.fontSizeXSmall
-                                    font.family: Theme.fontFamily
-                                    color: pairedRow.device.connected ? Theme.successColor : Theme.textSecondary
-                                    elide: Text.ElideRight
-                                }
-                            }
+                            text: pairedRow.device.name
+                            font.pixelSize: Theme.fontSizeMedium
+                            font.family: Theme.fontFamily
+                            font.weight: Font.Normal
+                            color: Theme.textPrimary
+                            elide: Text.ElideRight
                         }
 
-                        SettingButton {
+                        Text {
                             width: parent.width
-                            height: 72
+                            text: pairedRow.device.address
+                            font.pixelSize: Theme.fontSizeXSmall
+                            font.family: Theme.fontFamily
+                            color: pairedRow.device.connected ? Theme.successColor : Theme.textSecondary
+                            elide: Text.ElideRight
+                        }
+                    }
+
+                    Row {
+                        id: pairedButtons
+                        anchors.right: parent.right
+                        anchors.rightMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 8
+
+                        SettingButton {
+                            width: 140
+                            height: 56
                             label: pairedRow.device.connected ? "Disconnect" : "Connect"
                             enabled: typeof backend !== "undefined" && backend.bluetoothPowered
                             onClicked: bluetoothColumn.toggleConnection(pairedRow.device)
                         }
 
                         SettingButton {
-                            width: parent.width
-                            height: 72
+                            width: 140
+                            height: 56
                             label: bluetoothColumn.pendingForget === pairedRow.device.address ? "Confirm?" : "Forget"
                             destructive: true
                             enabled: typeof backend !== "undefined" && backend.bluetoothPowered
@@ -1406,7 +1404,6 @@ Item {
 
             SettingButton {
                 width: bluetoothColumn.width
-                height: 72
                 label: bluetoothColumn.unpairArmed ? "Confirm Unpair All" : "Unpair All"
                 destructive: true
                 enabled: typeof backend !== "undefined" && backend.bluetoothPowered
@@ -1489,7 +1486,10 @@ Item {
                 height: Theme.spacing
             }
 
+            // Save/Reset keep their colours and pairing but fill the content
+            // row so they are easy to hit from the driver's seat.
             Row {
+                width: parent.width
                 spacing: Theme.spacing
 
                 Rectangle {
@@ -1500,8 +1500,8 @@ Item {
                             backend.saveSettings();
                     }
 
-                    width: 150
-                    height: 64
+                    width: (parent.width - parent.spacing) / 2
+                    height: 72
                     radius: Theme.buttonRadius
                     color: saveMouseArea.pressed ? Qt.darker("#2A5F8F", 1.2) : "#2A5F8F"
                     border.width: remoteFocus ? 2 : 0
@@ -1533,8 +1533,8 @@ Item {
                             backend.resetSettings();
                     }
 
-                    width: 150
-                    height: 64
+                    width: (parent.width - parent.spacing) / 2
+                    height: 72
                     radius: Theme.buttonRadius
                     color: resetMouseArea.pressed ? Qt.darker("#3A3A4A", 1.2) : "#3A3A4A"
                     border.width: remoteFocus ? 2 : 0
@@ -1812,9 +1812,9 @@ Item {
             clicked();
         }
 
-        width: radioText.width + 40
-        height: 56
-        radius: 28
+        width: radioText.width + 56
+        height: 64
+        radius: 32
         color: checked ? (radioMouseArea.pressed ? Qt.darker(Theme.primaryColor, 1.15) : Theme.primaryColor)
                        : Qt.rgba(1, 1, 1, radioMouseArea.pressed ? 0.22 : 0.1)
         border.width: remoteFocus ? 2 : 1
@@ -1837,8 +1837,8 @@ Item {
         }
     }
 
-    // Action button used by the Bluetooth page. Call sites set the width so it
-    // can span the content area; the default is already a car-sized target.
+    // Compact action button used by the Bluetooth device lists. Width is set by
+    // the call site so "Confirm Forget" can grow without clipping.
     component SettingButton: Rectangle {
         id: settingButton
         property string label: ""
@@ -1851,8 +1851,8 @@ Item {
                 clicked();
         }
 
-        width: Math.max(160, buttonLabel.implicitWidth + 48)
-        height: 72
+        width: Math.max(140, buttonLabel.implicitWidth + 48)
+        height: 60
         radius: Theme.buttonRadius
         color: !enabled ? Qt.rgba(1, 1, 1, 0.03)
                : (buttonMouseArea.pressed ? Qt.rgba(1, 1, 1, 0.18) : Qt.rgba(1, 1, 1, 0.08))
