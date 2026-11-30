@@ -234,6 +234,10 @@ Item {
     // Returns false for keys this page does not handle (volume, Home, Back),
     // so Main.qml can fall through to its global handling.
     function remoteKey(event) {
+        // The passphrase pad is modal: while it is open every key belongs to
+        // it, including Back (which cancels the dialog).
+        if (wifiKeyboard.visible)
+            return wifiKeyboard.handleKey(event);
         switch (event.key) {
         case Qt.Key_Up:
             return remoteMove(-1);
@@ -1583,27 +1587,91 @@ Item {
     Component {
         id: wifiContent
         Column {
+            id: wifiColumn
             spacing: Theme.spacingSmall
             width: parent.width
 
-            SettingRow {
-                label: "Connection"
-                value: typeof backend !== "undefined" ? backend.networkConnectionType : "Not Connected"
-                valueColor: typeof backend !== "undefined" && backend.networkConnectionType !== "Not Connected" ? Theme.successColor : Theme.textSecondary
+            // "Forget" needs two taps, same as Bluetooth: deleting a profile
+            // loses the stored passphrase.
+            property string pendingForget: ""
+
+            readonly property bool wifiReady: typeof wifi !== "undefined" && wifi.available
+            readonly property bool wifiOn: wifiReady && wifi.enabled
+
+            Timer {
+                id: wifiForgetReset
+                interval: 4000
+                onTriggered: wifiColumn.pendingForget = ""
             }
 
-            SettingRow {
-                label: "Network (SSID)"
-                value: typeof backend !== "undefined" && backend.networkSSID !== "" ? backend.networkSSID : "None"
-            }
-            SettingRow {
-                label: "IP Address"
-                value: typeof backend !== "undefined" ? backend.wifiIP : "N/A"
+            // Rows appear and disappear with the scan, so the remote list has
+            // to follow the model instead of the other way round.
+            Connections {
+                target: typeof wifi !== "undefined" ? wifi : null
+                function onNetworksChanged() {
+                    root.refreshNavItems();
+                }
             }
 
-            Item {
-                width: 1
-                height: Theme.spacing
+            function signalText(strength) {
+                if (strength < 0)
+                    return "out of range";
+                if (strength >= 75)
+                    return "strong";
+                if (strength >= 50)
+                    return "good";
+                if (strength >= 25)
+                    return "fair";
+                return "weak";
+            }
+
+            function networkDetail(network) {
+                if (network.active)
+                    return "Connected";
+                if (!network.inRange)
+                    return network.saved ? "Saved \u00b7 out of range" : "out of range";
+                var security = network.secured ? network.security : "Open";
+                var detail = security + " \u00b7 " + signalText(network.signal);
+                if (network.saved)
+                    detail += " \u00b7 Saved";
+                return detail;
+            }
+
+            function connectNetwork(network) {
+                if (typeof wifi === "undefined" || !wifiOn || wifi.busy)
+                    return;
+                if (network.active) {
+                    wifi.disconnectNetwork();
+                } else if (network.saved) {
+                    wifi.connectSaved(network.ssid);
+                } else if (!network.secured) {
+                    wifi.connectTo(network.ssid, "", "");
+                } else {
+                    wifiKeyboard.targetSSID = network.ssid;
+                    wifiKeyboard.targetSecurity = network.security;
+                    wifiKeyboard.open("", "Password for " + network.ssid,
+                                      "Network key, at least 8 characters");
+                }
+            }
+
+            Text {
+                text: "WIFI ADAPTER"
+                font.pixelSize: Theme.fontSizeXSmall
+                font.family: Theme.fontFamily
+                font.weight: Font.Medium
+                font.letterSpacing: 2
+                color: Theme.textSecondary
+            }
+
+            SettingToggle {
+                label: "WiFi"
+                checked: wifiColumn.wifiReady ? wifi.enabled : false
+                enabled: wifiColumn.wifiReady && !(wifi.busy)
+                opacity: enabled ? 1.0 : 0.45
+                onToggled: function (value) {
+                    if (typeof wifi !== "undefined")
+                        wifi.setEnabled(value);
+                }
             }
 
             SettingToggle {
@@ -1613,6 +1681,199 @@ Item {
                     if (typeof backend !== "undefined")
                         backend.setWirelessProjectionEnabled(value);
                 }
+            }
+
+            SettingRow {
+                label: "Status"
+                value: {
+                    if (typeof wifi === "undefined")
+                        return "Unavailable";
+                    if (!wifi.available)
+                        return "No WiFi device";
+                    if (!wifi.enabled)
+                        return "Off";
+                    if (wifi.connected)
+                        return "Connected to " + wifi.connectedSSID;
+                    return wifi.scanning ? "Scanning..." : "Not connected";
+                }
+                valueColor: (typeof wifi !== "undefined" && wifi.connected)
+                            ? Theme.successColor : Theme.textSecondary
+            }
+
+            SettingRow {
+                label: "IP Address"
+                value: (typeof wifi !== "undefined" && wifi.ipAddress !== "")
+                       ? wifi.ipAddress : "N/A"
+            }
+
+            Text {
+                width: parent.width
+                visible: text !== ""
+                text: typeof wifi !== "undefined" ? wifi.statusMessage : ""
+                font.pixelSize: Theme.fontSizeXSmall
+                font.family: Theme.fontFamily
+                color: Theme.textSecondary
+                elide: Text.ElideRight
+            }
+
+            Row {
+                width: parent.width
+                spacing: Theme.spacingSmall
+
+                SettingButton {
+                    width: (parent.width - parent.spacing) / 2
+                    label: wifiColumn.wifiReady && wifi.scanning ? "Scanning..." : "Scan"
+                    enabled: wifiColumn.wifiOn && !(wifi.busy)
+                    onClicked: {
+                        if (typeof wifi !== "undefined")
+                            wifi.scan();
+                    }
+                }
+
+                SettingButton {
+                    width: (parent.width - parent.spacing) / 2
+                    label: "Hidden Network"
+                    enabled: wifiColumn.wifiOn && !(wifi.busy)
+                    onClicked: root.beginHiddenNetwork()
+                }
+            }
+
+            Item {
+                width: 1
+                height: Theme.spacingSmall
+            }
+
+            Row {
+                width: parent.width
+                spacing: Theme.spacingSmall
+
+                Text {
+                    text: "NETWORKS"
+                    font.pixelSize: Theme.fontSizeXSmall
+                    font.family: Theme.fontFamily
+                    font.weight: Font.Medium
+                    font.letterSpacing: 2
+                    color: Theme.textSecondary
+                }
+
+                Text {
+                    text: typeof wifi !== "undefined" ? "(" + wifi.networks.length + ")" : ""
+                    font.pixelSize: Theme.fontSizeXSmall
+                    font.family: Theme.fontFamily
+                    color: Theme.textSecondary
+                }
+            }
+
+            Text {
+                width: parent.width
+                visible: typeof wifi !== "undefined" && wifi.networks.length === 0
+                text: {
+                    if (typeof wifi === "undefined" || !wifi.available)
+                        return "WiFi adapter not available.";
+                    if (!wifi.enabled)
+                        return "Turn WiFi on to look for networks.";
+                    return wifi.scanning ? "Scanning for networks..."
+                                         : "No networks found. Press Scan to try again.";
+                }
+                font.pixelSize: Theme.fontSizeSmall
+                font.family: Theme.fontFamily
+                font.weight: Font.Light
+                color: Theme.textSecondary
+            }
+
+            Repeater {
+                model: typeof wifi !== "undefined" ? wifi.networks : []
+
+                delegate: Rectangle {
+                    id: wifiRow
+                    property var network: modelData
+                    width: wifiColumn.width
+                    height: 80
+                    radius: 6
+                    color: Qt.rgba(1, 1, 1, network.active ? 0.08 : 0.03)
+
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.leftMargin: 12
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 12
+                        height: 12
+                        radius: 6
+                        color: wifiRow.network.active ? Theme.successColor
+                               : (wifiRow.network.inRange ? Theme.textSecondary
+                                                          : Qt.rgba(1, 1, 1, 0.15))
+                    }
+
+                    Column {
+                        anchors.left: parent.left
+                        anchors.leftMargin: 36
+                        anchors.right: wifiRowButtons.left
+                        anchors.rightMargin: 12
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 2
+
+                        Text {
+                            width: parent.width
+                            text: wifiRow.network.ssid
+                            font.pixelSize: Theme.fontSizeMedium
+                            font.family: Theme.fontFamily
+                            font.weight: Font.Normal
+                            color: wifiRow.network.inRange ? Theme.textPrimary
+                                                           : Theme.textSecondary
+                            elide: Text.ElideRight
+                        }
+
+                        Text {
+                            width: parent.width
+                            text: wifiColumn.networkDetail(wifiRow.network)
+                            font.pixelSize: Theme.fontSizeXSmall
+                            font.family: Theme.fontFamily
+                            color: wifiRow.network.active ? Theme.successColor
+                                                          : Theme.textSecondary
+                            elide: Text.ElideRight
+                        }
+                    }
+
+                    Row {
+                        id: wifiRowButtons
+                        anchors.right: parent.right
+                        anchors.rightMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 8
+
+                        SettingButton {
+                            width: 150
+                            height: 56
+                            label: wifiRow.network.active ? "Disconnect" : "Connect"
+                            enabled: wifiColumn.wifiOn && !(wifi.busy)
+                            onClicked: wifiColumn.connectNetwork(wifiRow.network)
+                        }
+
+                        SettingButton {
+                            width: 130
+                            height: 56
+                            label: wifiColumn.pendingForget === wifiRow.network.ssid ? "Confirm?" : "Forget"
+                            destructive: true
+                            enabled: wifiRow.network.saved && wifiColumn.wifiOn && !(wifi.busy)
+                            onClicked: {
+                                if (typeof wifi === "undefined")
+                                    return;
+                                if (wifiColumn.pendingForget === wifiRow.network.ssid) {
+                                    wifi.forget(wifiRow.network.ssid);
+                                    wifiColumn.pendingForget = "";
+                                } else {
+                                    wifiColumn.pendingForget = wifiRow.network.ssid;
+                                    wifiForgetReset.restart();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Item {
+                width: 1
+                height: Theme.spacing
             }
         }
     }
@@ -1852,6 +2113,62 @@ Item {
                 color: Theme.textSecondary
                 lineHeight: 1.4
             }
+        }
+    }
+
+    // Passphrase entry for the WiFi page. Declared at the page root so it
+    // covers the sidebar and the scrolling content instead of scrolling with
+    // them.
+    //
+    // A hidden network needs two prompts (SSID, then key), so the dialog uses
+    // a tiny state machine: 0 = none, 1 = collecting the SSID, 2 = key.
+    property int wifiDialogStep: 0
+    property string pendingHiddenSSID: ""
+
+    function beginHiddenNetwork() {
+        if (typeof wifi === "undefined")
+            return;
+        pendingHiddenSSID = "";
+        wifiDialogStep = 1;
+        wifiKeyboard.open("", "Hidden network name (SSID)",
+                          "Type the exact SSID, including capitals");
+    }
+
+    OnScreenKeyboard {
+        id: wifiKeyboard
+        anchors.fill: parent
+        property string targetSSID: ""
+        property string targetSecurity: ""
+
+        onAccepted: function (value) {
+            if (typeof wifi === "undefined")
+                return;
+            if (root.wifiDialogStep === 1) {
+                if (value === "")
+                    return;
+                root.pendingHiddenSSID = value;
+                root.wifiDialogStep = 2;
+                wifiKeyboard.open("", "Password for " + value,
+                                  "Leave empty for an open network");
+                return;
+            }
+            if (root.wifiDialogStep === 2) {
+                root.wifiDialogStep = 0;
+                wifi.connectHidden(root.pendingHiddenSSID, value);
+                root.pendingHiddenSSID = "";
+                return;
+            }
+            if (targetSSID === "")
+                return;
+            wifi.connectTo(targetSSID, value, targetSecurity);
+            targetSSID = "";
+            targetSecurity = "";
+        }
+        onCancelled: {
+            targetSSID = "";
+            targetSecurity = "";
+            root.wifiDialogStep = 0;
+            root.pendingHiddenSSID = "";
         }
     }
 

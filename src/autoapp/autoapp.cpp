@@ -38,6 +38,7 @@
 #include <f1x/openauto/autoapp/Service/AndroidAutoEntityFactory.hpp>
 #include <f1x/openauto/autoapp/Service/ServiceFactory.hpp>
 #include <f1x/openauto/autoapp/UI/UIBackend.hpp>
+#include <f1x/openauto/autoapp/UI/WifiManager.hpp>
 #include <f1x/openauto/autoapp/Player/AudioPlayer.hpp>
 #include <f1x/openauto/autoapp/Player/FileBrowserBackend.hpp>
 #include <thread>
@@ -202,6 +203,9 @@ int main(int argc, char *argv[])
   auto audioPlayer = new autoapp::player::AudioPlayer();
   auto fileBrowser = new autoapp::player::FileBrowserBackend();
 
+  // WiFi driver: NetworkManager over nmcli, exposed to the settings page.
+  auto wifiManager = new autoapp::ui::WifiManager();
+
   // Connect audioPlayer state to UIBackend music properties
   QObject::connect(audioPlayer, &autoapp::player::AudioPlayer::trackChanged,
                    [uiBackend, audioPlayer]()
@@ -231,6 +235,7 @@ int main(int argc, char *argv[])
   engine.rootContext()->setContextProperty("backend", uiBackend);
   engine.rootContext()->setContextProperty("audioPlayer", audioPlayer);
   engine.rootContext()->setContextProperty("fileBrowser", fileBrowser);
+  engine.rootContext()->setContextProperty("wifi", wifiManager);
   engine.rootContext()->setContextProperty("screenWidth", width);
   engine.rootContext()->setContextProperty("screenHeight", height);
 
@@ -329,6 +334,7 @@ int main(int argc, char *argv[])
   delete fileBrowser;
   delete audioPlayer;
   delete uiBackend;
+  delete wifiManager;
   libusb_exit(usbContext);
   return result;
 }

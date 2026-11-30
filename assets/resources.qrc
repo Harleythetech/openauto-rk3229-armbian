@@ -62,6 +62,7 @@
         <file alias="components/SettingsCard.qml">qml/components/SettingsCard.qml</file>
         <file alias="components/BottomDock.qml">qml/components/BottomDock.qml</file>
         <file alias="components/VolumeOverlay.qml">qml/components/VolumeOverlay.qml</file>
+        <file alias="components/OnScreenKeyboard.qml">qml/components/OnScreenKeyboard.qml</file>
         <file alias="FileBrowserPage.qml">qml/FileBrowserPage.qml</file>
     </qresource>
 </RCC>
