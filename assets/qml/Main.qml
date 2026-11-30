@@ -109,6 +109,27 @@ ApplicationWindow {
         anchors.bottomMargin: 8
     }
 
+    // One-line system notification. It borrows the top-right spot the pages
+    // use for the clock/date, so those lines hide while it is visible. Same
+    // position and type as the Music page's date line.
+    Text {
+        id: notificationLine
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.topMargin: 16
+        anchors.rightMargin: 24
+        width: Math.max(0, parent.width - 48)
+        horizontalAlignment: Text.AlignRight
+        elide: Text.ElideRight
+        text: typeof backend !== "undefined" ? backend.notificationText : ""
+        visible: typeof backend !== "undefined" && backend.notificationActive && text !== ""
+        font.pixelSize: Theme.fontSizeLarge
+        font.family: Theme.fontFamily
+        font.weight: Font.ExtraLight
+        color: Theme.textPrimary
+        z: 20
+    }
+
     // Home page component
     Component {
         id: homePageComponent

@@ -78,6 +78,7 @@ Item {
                 line += "  |  " + dbgStr;
             return line;
         }
+        visible: !(typeof backend !== "undefined" && backend.notificationActive)
         font.pixelSize: Theme.fontSizeLarge
         font.family: Theme.fontFamily
         font.weight: Font.ExtraLight

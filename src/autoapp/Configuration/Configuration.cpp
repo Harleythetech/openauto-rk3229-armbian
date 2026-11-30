@@ -264,6 +264,21 @@ void Configuration::load() {
   showAutoPlay_ = settings.value("ShowAutoPlay", false).toBool();
   instantPlay_ = settings.value("InstantPlay", false).toBool();
   settings.endGroup();
+
+  settings.beginGroup("Notifications");
+  notifyBluetoothConnections_ =
+      settings.value("BluetoothConnections", true).toBool();
+  notifyBluetoothMedia_ = settings.value("BluetoothMedia", true).toBool();
+  notifyUsbDrives_ = settings.value("UsbDrives", true).toBool();
+  notifyAndroidAuto_ = settings.value("AndroidAuto", true).toBool();
+  notifyDuration_ = settings.value("Duration", 5).toInt();
+  if (notifyDuration_ < 2)
+    notifyDuration_ = 2;
+  if (notifyDuration_ > 15)
+    notifyDuration_ = 15;
+  notifyQueueDuringAndroidAuto_ =
+      settings.value("QueueDuringAndroidAuto", false).toBool();
+  settings.endGroup();
 }
 
 void Configuration::reset() {
@@ -298,6 +313,12 @@ void Configuration::reset() {
   hideWarning_ = false;
   use24HourFormat_ = false;
   debugMode_ = false;
+  notifyBluetoothConnections_ = true;
+  notifyBluetoothMedia_ = true;
+  notifyUsbDrives_ = true;
+  notifyAndroidAuto_ = true;
+  notifyDuration_ = 5;
+  notifyQueueDuringAndroidAuto_ = false;
   mp3MasterPath_ = "/home/pi/Music/";
   mp3SubFolder_ = "Music/";
   mp3Track_ = 0;
@@ -383,6 +404,15 @@ void Configuration::save() {
   settings.setValue("ShowAutoPlay", showAutoPlay_);
   settings.setValue("InstantPlay", instantPlay_);
   settings.endGroup();
+
+  settings.beginGroup("Notifications");
+  settings.setValue("BluetoothConnections", notifyBluetoothConnections_);
+  settings.setValue("BluetoothMedia", notifyBluetoothMedia_);
+  settings.setValue("UsbDrives", notifyUsbDrives_);
+  settings.setValue("AndroidAuto", notifyAndroidAuto_);
+  settings.setValue("Duration", notifyDuration_);
+  settings.setValue("QueueDuringAndroidAuto", notifyQueueDuringAndroidAuto_);
+  settings.endGroup();
 }
 
 bool Configuration::hasTouchScreen() const {
@@ -465,6 +495,46 @@ bool Configuration::use24HourFormat() const { return use24HourFormat_; }
 void Configuration::debugMode(bool value) { debugMode_ = value; }
 
 bool Configuration::debugMode() const { return debugMode_; }
+
+void Configuration::notifyBluetoothConnections(bool value) {
+  notifyBluetoothConnections_ = value;
+}
+
+bool Configuration::notifyBluetoothConnections() const {
+  return notifyBluetoothConnections_;
+}
+
+void Configuration::notifyBluetoothMedia(bool value) {
+  notifyBluetoothMedia_ = value;
+}
+
+bool Configuration::notifyBluetoothMedia() const { return notifyBluetoothMedia_; }
+
+void Configuration::notifyUsbDrives(bool value) { notifyUsbDrives_ = value; }
+
+bool Configuration::notifyUsbDrives() const { return notifyUsbDrives_; }
+
+void Configuration::notifyAndroidAuto(bool value) { notifyAndroidAuto_ = value; }
+
+bool Configuration::notifyAndroidAuto() const { return notifyAndroidAuto_; }
+
+void Configuration::notifyDuration(int value) {
+  if (value < 2)
+    value = 2;
+  if (value > 15)
+    value = 15;
+  notifyDuration_ = value;
+}
+
+int Configuration::notifyDuration() const { return notifyDuration_; }
+
+void Configuration::notifyQueueDuringAndroidAuto(bool value) {
+  notifyQueueDuringAndroidAuto_ = value;
+}
+
+bool Configuration::notifyQueueDuringAndroidAuto() const {
+  return notifyQueueDuringAndroidAuto_;
+}
 
 std::string Configuration::getMp3MasterPath() const { return mp3MasterPath_; }
 

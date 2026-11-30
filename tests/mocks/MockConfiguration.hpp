@@ -43,6 +43,20 @@ public:
   MOCK_METHOD(void, hideWarning, (bool value), (override));
   MOCK_METHOD(bool, hideWarning, (), (const, override));
 
+  // System notifications
+  MOCK_METHOD(void, notifyBluetoothConnections, (bool value), (override));
+  MOCK_METHOD(bool, notifyBluetoothConnections, (), (const, override));
+  MOCK_METHOD(void, notifyBluetoothMedia, (bool value), (override));
+  MOCK_METHOD(bool, notifyBluetoothMedia, (), (const, override));
+  MOCK_METHOD(void, notifyUsbDrives, (bool value), (override));
+  MOCK_METHOD(bool, notifyUsbDrives, (), (const, override));
+  MOCK_METHOD(void, notifyAndroidAuto, (bool value), (override));
+  MOCK_METHOD(bool, notifyAndroidAuto, (), (const, override));
+  MOCK_METHOD(void, notifyDuration, (int value), (override));
+  MOCK_METHOD(int, notifyDuration, (), (const, override));
+  MOCK_METHOD(void, notifyQueueDuringAndroidAuto, (bool value), (override));
+  MOCK_METHOD(bool, notifyQueueDuringAndroidAuto, (), (const, override));
+
   // MP3 settings
   MOCK_METHOD(std::string, getMp3MasterPath, (), (const, override));
   MOCK_METHOD(void, setMp3MasterPath, (const std::string &value), (override));

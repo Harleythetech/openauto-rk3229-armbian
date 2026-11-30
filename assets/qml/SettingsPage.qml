@@ -360,6 +360,7 @@ Item {
                         line += "  |  " + dbgStr;
                     return line;
                 }
+                visible: !(typeof backend !== "undefined" && backend.notificationActive)
                 font.pixelSize: Theme.fontSizeMedium
                 font.family: Theme.fontFamily
                 font.weight: Font.ExtraLight
@@ -492,6 +493,97 @@ Item {
                         if (typeof backend !== "undefined")
                             backend.setLeftHandDrive(false);
                     }
+                }
+            }
+
+            Item {
+                width: 1
+                height: Theme.spacing
+            }
+
+            Text {
+                text: "Notifications"
+                font.pixelSize: Theme.fontSizeSmall
+                font.family: Theme.fontFamily
+                color: Theme.textSecondary
+            }
+            SettingToggle {
+                label: "Bluetooth Connected / Disconnected"
+                checked: typeof backend !== "undefined" ? backend.notifyBluetoothConnections : true
+                onToggled: function (value) {
+                    if (typeof backend !== "undefined")
+                        backend.setNotifyBluetoothConnections(value);
+                }
+            }
+            SettingToggle {
+                label: "Bluetooth Media Started / Paused"
+                checked: typeof backend !== "undefined" ? backend.notifyBluetoothMedia : true
+                onToggled: function (value) {
+                    if (typeof backend !== "undefined")
+                        backend.setNotifyBluetoothMedia(value);
+                }
+            }
+            SettingToggle {
+                label: "USB Drive Inserted / Removed"
+                checked: typeof backend !== "undefined" ? backend.notifyUsbDrives : true
+                onToggled: function (value) {
+                    if (typeof backend !== "undefined")
+                        backend.setNotifyUsbDrives(value);
+                }
+            }
+            SettingToggle {
+                label: "Android Auto Ended"
+                checked: typeof backend !== "undefined" ? backend.notifyAndroidAuto : true
+                onToggled: function (value) {
+                    if (typeof backend !== "undefined")
+                        backend.setNotifyAndroidAuto(value);
+                }
+            }
+
+            Text {
+                text: "On-screen Duration: " + (typeof backend !== "undefined" ? backend.notificationDuration : 5) + " s"
+                font.pixelSize: Theme.fontSizeSmall
+                font.family: Theme.fontFamily
+                color: Theme.textSecondary
+            }
+            RemoteSlider {
+                id: notificationDurationSlider
+                width: parent.width
+                from: 2
+                to: 15
+                stepSize: 1
+                value: typeof backend !== "undefined" ? backend.notificationDuration : 5
+                onMoved: {
+                    if (typeof backend !== "undefined")
+                        backend.setNotificationDuration(Math.round(value));
+                }
+                onRemoteValueChanged: {
+                    if (typeof backend !== "undefined")
+                        backend.setNotificationDuration(Math.round(value));
+                }
+                Connections {
+                    target: typeof backend !== "undefined" ? backend : null
+                    function onSettingsChanged() {
+                        notificationDurationSlider.value = backend.notificationDuration;
+                    }
+                }
+            }
+
+            SettingToggle {
+                label: "Show Latest After Android Auto"
+                checked: typeof backend !== "undefined" ? backend.notifyQueueDuringAndroidAuto : false
+                onToggled: function (value) {
+                    if (typeof backend !== "undefined")
+                        backend.setNotifyQueueDuringAndroidAuto(value);
+                }
+            }
+
+            SettingButton {
+                width: parent.width
+                label: "Test Notification"
+                onClicked: {
+                    if (typeof backend !== "undefined")
+                        backend.testNotification();
                 }
             }
         }

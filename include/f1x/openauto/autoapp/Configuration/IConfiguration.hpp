@@ -76,6 +76,21 @@ public:
   virtual void debugMode(bool value) = 0;
   virtual bool debugMode() const = 0;
 
+  // One-line system notifications (Bluetooth, USB, Android Auto). Stored in
+  // openauto.ini next to the other QML UI preferences.
+  virtual void notifyBluetoothConnections(bool value) = 0;
+  virtual bool notifyBluetoothConnections() const = 0;
+  virtual void notifyBluetoothMedia(bool value) = 0;
+  virtual bool notifyBluetoothMedia() const = 0;
+  virtual void notifyUsbDrives(bool value) = 0;
+  virtual bool notifyUsbDrives() const = 0;
+  virtual void notifyAndroidAuto(bool value) = 0;
+  virtual bool notifyAndroidAuto() const = 0;
+  virtual void notifyDuration(int value) = 0;
+  virtual int notifyDuration() const = 0;
+  virtual void notifyQueueDuringAndroidAuto(bool value) = 0;
+  virtual bool notifyQueueDuringAndroidAuto() const = 0;
+
   virtual std::string getMp3MasterPath() const = 0;
   virtual void setMp3MasterPath(const std::string &value) = 0;
   virtual std::string getMp3SubFolder() const = 0;

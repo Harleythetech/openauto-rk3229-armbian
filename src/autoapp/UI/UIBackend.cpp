@@ -98,7 +98,7 @@ namespace f1x
                 UIBackend::UIBackend(configuration::IConfiguration::Pointer configuration,
                                      bluetooth::BluetoothManager *bluetoothManager,
                                      QObject *parent)
-                    : QObject(parent), configuration_(std::move(configuration)), bluetoothManager_(bluetoothManager), clockTimer_(new QTimer(this)), systemInfoTimer_(new QTimer(this)), currentTime_("00:00"), networkSSID_(""), networkConnectionType_("Not Connected"), wifiIP_(""), bluetoothConnected_(false), wifiConnected_(false), volume_(80), use24HourFormat_(false), timeWithSeconds_("00:00:00"), amPm_(""), freeMemory_("N/A"), usedMemory_("N/A"), cpuFrequency_("N/A"), cpuTemperature_("N/A"), cpuUsage_("N/A"), uptime_("N/A"), disconnectTimeout_(60), shutdownTimeout_(0), disableShutdown_(false), disableScreenOff_(false), debugMode_(false), hotspotEnabled_(false), bluetoothAutoPair_(false), trackTitle_(""), albumName_(""), artistName_(""), albumArtPath_(""), isPlaying_(false)
+                    : QObject(parent), configuration_(std::move(configuration)), bluetoothManager_(bluetoothManager), clockTimer_(new QTimer(this)), systemInfoTimer_(new QTimer(this)), notificationTimer_(new QTimer(this)), currentTime_("00:00"), networkSSID_(""), networkConnectionType_("Not Connected"), wifiIP_(""), bluetoothConnected_(false), wifiConnected_(false), volume_(80), use24HourFormat_(false), timeWithSeconds_("00:00:00"), amPm_(""), freeMemory_("N/A"), usedMemory_("N/A"), cpuFrequency_("N/A"), cpuTemperature_("N/A"), cpuUsage_("N/A"), uptime_("N/A"), disconnectTimeout_(60), shutdownTimeout_(0), disableShutdown_(false), disableScreenOff_(false), debugMode_(false), hotspotEnabled_(false), bluetoothAutoPair_(false), trackTitle_(""), albumName_(""), artistName_(""), albumArtPath_(""), isPlaying_(false)
                 {
                     // Live Bluetooth state feeds the same bluetoothChanged
                     // signal the settings page uses for every other row.
@@ -108,12 +108,21 @@ namespace f1x
                                 this, &UIBackend::bluetoothChanged);
                         connect(bluetoothManager_, &bluetooth::BluetoothManager::devicesChanged,
                                 this, &UIBackend::bluetoothChanged);
+                        connect(bluetoothManager_, &bluetooth::BluetoothManager::devicesChanged,
+                                this, &UIBackend::onBluetoothDevicesChanged);
                         connect(bluetoothManager_, &bluetooth::BluetoothManager::scanningChanged,
                                 this, &UIBackend::bluetoothChanged);
                         connect(bluetoothManager_, &bluetooth::BluetoothManager::statusChanged,
                                 this, &UIBackend::bluetoothChanged);
                         connect(bluetoothManager_, &bluetooth::BluetoothManager::mediaChanged,
                                 this, &UIBackend::bluetoothMediaChanged);
+                        connect(bluetoothManager_, &bluetooth::BluetoothManager::mediaChanged,
+                                this, &UIBackend::onBluetoothMediaChanged);
+
+                        // Seed the media state so the first "playing" after
+                        // startup is a transition and not mistaken for the
+                        // initial snapshot.
+                        onBluetoothMediaChanged();
                     }
 
                     // Clock format and debug mode live in openauto.ini so they
@@ -122,7 +131,31 @@ namespace f1x
                     {
                         use24HourFormat_ = configuration_->use24HourFormat();
                         debugMode_ = configuration_->debugMode();
+                        notifyBluetoothConnections_ =
+                            configuration_->notifyBluetoothConnections();
+                        notifyBluetoothMedia_ = configuration_->notifyBluetoothMedia();
+                        notifyUsbDrives_ = configuration_->notifyUsbDrives();
+                        notifyAndroidAuto_ = configuration_->notifyAndroidAuto();
+                        notificationDuration_ = configuration_->notifyDuration();
+                        notifyQueueDuringAndroidAuto_ =
+                            configuration_->notifyQueueDuringAndroidAuto();
                     }
+
+                    // Android Auto always wins the screen: its lifecycle both
+                    // clears any visible line and gates new ones.
+                    connect(this, &UIBackend::androidAutoStarted,
+                            this, &UIBackend::onAndroidAutoStarted);
+                    connect(this, &UIBackend::androidAutoStopped,
+                            this, &UIBackend::onAndroidAutoStopped);
+
+                    notificationTimer_->setSingleShot(true);
+                    connect(notificationTimer_, &QTimer::timeout,
+                            this, [this]()
+                            {
+                                notificationActive_ = false;
+                                notificationText_.clear();
+                                emit notificationChanged();
+                            });
 
                     // Read initial system volume from amixer
                     QProcess amixerRead;
@@ -191,6 +224,7 @@ namespace f1x
                 {
                     clockTimer_->stop();
                     systemInfoTimer_->stop();
+                    notificationTimer_->stop();
                 }
 
                 // ========== Clock/Time Getters ==========
@@ -641,6 +675,47 @@ namespace f1x
                     return debugMode_;
                 }
 
+                // ========== System Notification Getters ==========
+                QString UIBackend::notificationText() const
+                {
+                    return notificationText_;
+                }
+
+                bool UIBackend::notificationActive() const
+                {
+                    return notificationActive_;
+                }
+
+                bool UIBackend::notifyBluetoothConnections() const
+                {
+                    return notifyBluetoothConnections_;
+                }
+
+                bool UIBackend::notifyBluetoothMedia() const
+                {
+                    return notifyBluetoothMedia_;
+                }
+
+                bool UIBackend::notifyUsbDrives() const
+                {
+                    return notifyUsbDrives_;
+                }
+
+                bool UIBackend::notifyAndroidAuto() const
+                {
+                    return notifyAndroidAuto_;
+                }
+
+                int UIBackend::notificationDuration() const
+                {
+                    return notificationDuration_;
+                }
+
+                bool UIBackend::notifyQueueDuringAndroidAuto() const
+                {
+                    return notifyQueueDuringAndroidAuto_;
+                }
+
                 // ========== About Getters ==========
                 QString UIBackend::versionString() const
                 {
@@ -1026,6 +1101,223 @@ namespace f1x
                     }
                 }
 
+                void UIBackend::persistNotificationSettings()
+                {
+                    if (!configuration_)
+                        return;
+                    configuration_->notifyBluetoothConnections(
+                        notifyBluetoothConnections_);
+                    configuration_->notifyBluetoothMedia(notifyBluetoothMedia_);
+                    configuration_->notifyUsbDrives(notifyUsbDrives_);
+                    configuration_->notifyAndroidAuto(notifyAndroidAuto_);
+                    configuration_->notifyDuration(notificationDuration_);
+                    configuration_->notifyQueueDuringAndroidAuto(
+                        notifyQueueDuringAndroidAuto_);
+                    configuration_->save();
+                }
+
+                void UIBackend::setNotifyBluetoothConnections(bool value)
+                {
+                    if (notifyBluetoothConnections_ == value)
+                        return;
+                    notifyBluetoothConnections_ = value;
+                    persistNotificationSettings();
+                    emit settingsChanged();
+                }
+
+                void UIBackend::setNotifyBluetoothMedia(bool value)
+                {
+                    if (notifyBluetoothMedia_ == value)
+                        return;
+                    notifyBluetoothMedia_ = value;
+                    persistNotificationSettings();
+                    emit settingsChanged();
+                }
+
+                void UIBackend::setNotifyUsbDrives(bool value)
+                {
+                    if (notifyUsbDrives_ == value)
+                        return;
+                    notifyUsbDrives_ = value;
+                    persistNotificationSettings();
+                    emit settingsChanged();
+                }
+
+                void UIBackend::setNotifyAndroidAuto(bool value)
+                {
+                    if (notifyAndroidAuto_ == value)
+                        return;
+                    notifyAndroidAuto_ = value;
+                    persistNotificationSettings();
+                    emit settingsChanged();
+                }
+
+                void UIBackend::setNotificationDuration(int value)
+                {
+                    value = std::clamp(value, 2, 15);
+                    if (notificationDuration_ == value)
+                        return;
+                    notificationDuration_ = value;
+                    persistNotificationSettings();
+                    emit settingsChanged();
+                }
+
+                void UIBackend::setNotifyQueueDuringAndroidAuto(bool value)
+                {
+                    if (notifyQueueDuringAndroidAuto_ == value)
+                        return;
+                    notifyQueueDuringAndroidAuto_ = value;
+                    persistNotificationSettings();
+                    emit settingsChanged();
+                }
+
+                void UIBackend::testNotification()
+                {
+                    showNotification(QStringLiteral("Notifications: this is a test"));
+                }
+
+                void UIBackend::showNotification(const QString &text)
+                {
+                    if (text.isEmpty())
+                        return;
+
+                    // The QML window is hidden while Android Auto projects, so
+                    // nothing can be shown. Optionally keep the latest one for
+                    // the moment projection ends.
+                    if (androidAutoActive_)
+                    {
+                        if (notifyQueueDuringAndroidAuto_)
+                            pendingAndroidAutoNotification_ = text;
+                        OPENAUTO_LOG(debug) << "[UIBackend] notification suppressed during Android Auto: "
+                                           << text.toStdString();
+                        return;
+                    }
+
+                    OPENAUTO_LOG(info) << "[UIBackend] notification: " << text.toStdString()
+                                       << " (" << notificationDuration_ << " s)";
+                    notificationText_ = text;
+                    notificationActive_ = true;
+                    emit notificationChanged();
+                    notificationTimer_->start(notificationDuration_ * 1000);
+                }
+
+                void UIBackend::onBluetoothDevicesChanged()
+                {
+                    if (bluetoothManager_ == nullptr)
+                        return;
+
+                    QHash<QString, QString> now;
+                    const QVariantList devices =
+                        bluetoothManager_->pairedDevices();
+                    for (const QVariant &value : devices)
+                    {
+                        const QVariantMap device = value.toMap();
+                        if (!device.value(QStringLiteral("connected")).toBool())
+                            continue;
+                        now.insert(device.value(QStringLiteral("address")).toString(),
+                                   device.value(QStringLiteral("name")).toString());
+                    }
+
+                    // The first snapshot is the state at startup, not a change.
+                    if (!bluetoothStateInitialised_)
+                    {
+                        bluetoothStateInitialised_ = true;
+                        connectedBluetoothDevices_ = now;
+                        return;
+                    }
+
+                    if (notifyBluetoothConnections_)
+                    {
+                        // Disconnects first so a device that reconnects in the
+                        // same refresh ends on the more useful "connected".
+                        for (auto it = connectedBluetoothDevices_.constBegin();
+                             it != connectedBluetoothDevices_.constEnd(); ++it)
+                        {
+                            if (!now.contains(it.key()))
+                                showNotification(
+                                    QStringLiteral("Bluetooth: %1 disconnected")
+                                        .arg(it.value()));
+                        }
+                        for (auto it = now.constBegin(); it != now.constEnd(); ++it)
+                        {
+                            if (!connectedBluetoothDevices_.contains(it.key()))
+                                showNotification(
+                                    QStringLiteral("Bluetooth: %1 connected")
+                                        .arg(it.value()));
+                        }
+                    }
+
+                    connectedBluetoothDevices_ = now;
+                }
+
+                void UIBackend::onBluetoothMediaChanged()
+                {
+                    if (bluetoothManager_ == nullptr)
+                        return;
+
+                    const bool playing = bluetoothManager_->mediaPlaying();
+                    if (!mediaStateInitialised_)
+                    {
+                        mediaStateInitialised_ = true;
+                        lastMediaPlaying_ = playing;
+                        return;
+                    }
+                    if (playing == lastMediaPlaying_)
+                        return;
+
+                    lastMediaPlaying_ = playing;
+                    if (!notifyBluetoothMedia_)
+                        return;
+
+                    if (playing)
+                    {
+                        const QString title =
+                            bluetoothManager_->mediaTitle().trimmed();
+                        showNotification(title.isEmpty()
+                                             ? QStringLiteral("Bluetooth: Playing")
+                                             : QStringLiteral("Bluetooth: Playing %1")
+                                                   .arg(title));
+                    }
+                    // A missing player means the phone disconnected; the
+                    // disconnect notification already covers that.
+                    else if (bluetoothManager_->mediaAvailable())
+                    {
+                        showNotification(QStringLiteral("Bluetooth: Paused"));
+                    }
+                }
+
+                void UIBackend::onAndroidAutoStarted()
+                {
+                    androidAutoActive_ = true;
+                    pendingAndroidAutoNotification_.clear();
+                    // The UI is hidden from here on; do not leave a line
+                    // running behind a screen that cannot show it.
+                    notificationTimer_->stop();
+                    if (notificationActive_)
+                    {
+                        notificationActive_ = false;
+                        notificationText_.clear();
+                        emit notificationChanged();
+                    }
+                }
+
+                void UIBackend::onAndroidAutoStopped()
+                {
+                    androidAutoActive_ = false;
+
+                    if (!pendingAndroidAutoNotification_.isEmpty())
+                    {
+                        const QString pending = pendingAndroidAutoNotification_;
+                        pendingAndroidAutoNotification_.clear();
+                        showNotification(pending);
+                    }
+                    else if (notifyAndroidAuto_)
+                    {
+                        showNotification(
+                            QStringLiteral("Android Auto disconnected"));
+                    }
+                }
+
                 // ========== Action Methods ==========
                 void UIBackend::startAndroidAutoUSB()
                 {
@@ -1236,6 +1528,50 @@ namespace f1x
                         wifiIP_ = ip;
                         emit networkChanged();
                     }
+                }
+
+                void UIBackend::updateUsbVolumes(const QVariantList &volumes)
+                {
+                    QHash<QString, QString> now;
+                    for (const QVariant &value : volumes)
+                    {
+                        const QVariantMap volume = value.toMap();
+                        const QString path = volume.value(QStringLiteral("path")).toString();
+                        if (path.isEmpty())
+                            continue;
+                        QString name = volume.value(QStringLiteral("name")).toString();
+                        if (name.isEmpty())
+                            name = path;
+                        now.insert(path, name);
+                    }
+
+                    // Seed on the first call: an already-mounted stick at
+                    // startup is not an insertion the user just performed.
+                    if (!usbStateInitialised_)
+                    {
+                        usbStateInitialised_ = true;
+                        usbVolumes_ = now;
+                        return;
+                    }
+
+                    if (notifyUsbDrives_)
+                    {
+                        for (auto it = usbVolumes_.constBegin();
+                             it != usbVolumes_.constEnd(); ++it)
+                        {
+                            if (!now.contains(it.key()))
+                                showNotification(QStringLiteral("USB: %1 removed")
+                                                     .arg(it.value()));
+                        }
+                        for (auto it = now.constBegin(); it != now.constEnd(); ++it)
+                        {
+                            if (!usbVolumes_.contains(it.key()))
+                                showNotification(QStringLiteral("USB: %1 connected")
+                                                     .arg(it.value()));
+                        }
+                    }
+
+                    usbVolumes_ = now;
                 }
 
                 // ========== Music Update Methods ==========

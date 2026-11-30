@@ -23,6 +23,7 @@
 #include <QStringList>
 #include <QTimer>
 #include <QVariantList>
+#include <QHash>
 #include <memory>
 #include <f1x/openauto/autoapp/Configuration/IConfiguration.hpp>
 
@@ -142,6 +143,18 @@ namespace f1x
                     Q_PROPERTY(bool disableScreenOff READ disableScreenOff WRITE setDisableScreenOff NOTIFY settingsChanged)
                     Q_PROPERTY(bool debugMode READ debugMode WRITE setDebugMode NOTIFY settingsChanged)
 
+                    // ========== System Notifications ==========
+                    // One line of text shown in the page's top-right corner for
+                    // a few seconds, replacing the clock there while it lasts.
+                    Q_PROPERTY(QString notificationText READ notificationText NOTIFY notificationChanged)
+                    Q_PROPERTY(bool notificationActive READ notificationActive NOTIFY notificationChanged)
+                    Q_PROPERTY(bool notifyBluetoothConnections READ notifyBluetoothConnections WRITE setNotifyBluetoothConnections NOTIFY settingsChanged)
+                    Q_PROPERTY(bool notifyBluetoothMedia READ notifyBluetoothMedia WRITE setNotifyBluetoothMedia NOTIFY settingsChanged)
+                    Q_PROPERTY(bool notifyUsbDrives READ notifyUsbDrives WRITE setNotifyUsbDrives NOTIFY settingsChanged)
+                    Q_PROPERTY(bool notifyAndroidAuto READ notifyAndroidAuto WRITE setNotifyAndroidAuto NOTIFY settingsChanged)
+                    Q_PROPERTY(int notificationDuration READ notificationDuration WRITE setNotificationDuration NOTIFY settingsChanged)
+                    Q_PROPERTY(bool notifyQueueDuringAndroidAuto READ notifyQueueDuringAndroidAuto WRITE setNotifyQueueDuringAndroidAuto NOTIFY settingsChanged)
+
                     // ========== About Info ==========
                     Q_PROPERTY(QString versionString READ versionString CONSTANT)
                     Q_PROPERTY(QString buildDate READ buildDate CONSTANT)
@@ -250,6 +263,16 @@ namespace f1x
                     bool disableScreenOff() const;
                     bool debugMode() const;
 
+                    // ========== System Notification Getters ==========
+                    QString notificationText() const;
+                    bool notificationActive() const;
+                    bool notifyBluetoothConnections() const;
+                    bool notifyBluetoothMedia() const;
+                    bool notifyUsbDrives() const;
+                    bool notifyAndroidAuto() const;
+                    int notificationDuration() const;
+                    bool notifyQueueDuringAndroidAuto() const;
+
                     // ========== About Getters ==========
                     QString versionString() const;
                     QString buildDate() const;
@@ -294,6 +317,16 @@ namespace f1x
                     Q_INVOKABLE void setDebugMode(bool value);
                     Q_INVOKABLE void setVolume(int value);
 
+                    // ========== System Notification Setters ==========
+                    Q_INVOKABLE void setNotifyBluetoothConnections(bool value);
+                    Q_INVOKABLE void setNotifyBluetoothMedia(bool value);
+                    Q_INVOKABLE void setNotifyUsbDrives(bool value);
+                    Q_INVOKABLE void setNotifyAndroidAuto(bool value);
+                    Q_INVOKABLE void setNotificationDuration(int value);
+                    Q_INVOKABLE void setNotifyQueueDuringAndroidAuto(bool value);
+                    // Shows a sample line so the duration can be previewed.
+                    Q_INVOKABLE void testNotification();
+
                     // ========== Action Methods ==========
                     Q_INVOKABLE void startAndroidAutoUSB();
                     Q_INVOKABLE void startAndroidAutoWiFi();
@@ -331,6 +364,10 @@ namespace f1x
                     void setWifiConnected(bool connected);
                     void setWifiIP(const QString &ip);
 
+                    // Called by the file browser whenever the mounted volume
+                    // list changes. The backend diffs it to find USB ins/outs.
+                    void updateUsbVolumes(const QVariantList &volumes);
+
                     // ========== Music Update Methods (called from media player) ==========
                     void setTrackTitle(const QString &title);
                     void setAlbumName(const QString &album);
@@ -352,6 +389,7 @@ namespace f1x
                     void systemInfoChanged();
                     void audioDevicesChanged();
                     void musicChanged();
+                    void notificationChanged();
 
                     // Navigation signals
                     void showSettings();
@@ -379,11 +417,23 @@ namespace f1x
                     void updateSystemInfo();
                     void enumerateAudioDevices();
 
+                    // Event hooks for the one-line notifications.
+                    void onBluetoothDevicesChanged();
+                    void onBluetoothMediaChanged();
+                    void onAndroidAutoStarted();
+                    void onAndroidAutoStopped();
+
                 private:
+                    // Replaces whatever line is showing and restarts the timer.
+                    // Silently dropped while Android Auto is projecting.
+                    void showNotification(const QString &text);
+                    void persistNotificationSettings();
+
                     configuration::IConfiguration::Pointer configuration_;
                     bluetooth::BluetoothManager *bluetoothManager_;
                     QTimer *clockTimer_;
                     QTimer *systemInfoTimer_;
+                    QTimer *notificationTimer_;
 
                     // Cached values
                     QString currentTime_;
@@ -432,6 +482,28 @@ namespace f1x
                     QString artistName_;
                     QString albumArtPath_;
                     bool isPlaying_;
+
+                    // ========== System Notification State ==========
+                    QString notificationText_;
+                    bool notificationActive_ = false;
+                    bool notifyBluetoothConnections_ = true;
+                    bool notifyBluetoothMedia_ = true;
+                    bool notifyUsbDrives_ = true;
+                    bool notifyAndroidAuto_ = true;
+                    int notificationDuration_ = 5;
+                    bool notifyQueueDuringAndroidAuto_ = false;
+
+                    // Connected device address -> display name, so a disconnect
+                    // can name the device after it has already left the list.
+                    QHash<QString, QString> connectedBluetoothDevices_;
+                    bool bluetoothStateInitialised_ = false;
+                    bool lastMediaPlaying_ = false;
+                    bool mediaStateInitialised_ = false;
+                    QHash<QString, QString> usbVolumes_;
+                    bool usbStateInitialised_ = false;
+
+                    bool androidAutoActive_ = false;
+                    QString pendingAndroidAutoNotification_;
                 };
 
             } // namespace ui

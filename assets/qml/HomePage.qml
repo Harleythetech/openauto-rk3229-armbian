@@ -33,7 +33,7 @@ Item {
         anchors.topMargin: 16
         anchors.rightMargin: 24
         text: typeof backend !== "undefined" ? backend.debugInfo : ""
-        visible: text !== ""
+        visible: text !== "" && !(typeof backend !== "undefined" && backend.notificationActive)
         font.pixelSize: Theme.fontSizeMedium
         font.family: Theme.fontFamily
         font.weight: Font.Light

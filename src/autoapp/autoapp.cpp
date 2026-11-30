@@ -217,6 +217,13 @@ int main(int argc, char *argv[])
                      uiBackend->setIsPlaying(audioPlayer->isPlaying());
                    });
 
+  // USB insertion/removal notifications: the file browser already watches
+  // /media and polls it, so reuse its volume list instead of a second watcher.
+  QObject::connect(fileBrowser, &autoapp::player::FileBrowserBackend::volumesChanged,
+                   uiBackend, [uiBackend, fileBrowser]()
+                   { uiBackend->updateUsbVolumes(fileBrowser->mountedVolumes()); });
+  uiBackend->updateUsbVolumes(fileBrowser->mountedVolumes());
+
   // Create QML engine
   QQmlApplicationEngine engine;
 

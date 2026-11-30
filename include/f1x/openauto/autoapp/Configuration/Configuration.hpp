@@ -70,6 +70,18 @@ public:
   bool use24HourFormat() const override;
   void debugMode(bool value) override;
   bool debugMode() const override;
+  void notifyBluetoothConnections(bool value) override;
+  bool notifyBluetoothConnections() const override;
+  void notifyBluetoothMedia(bool value) override;
+  bool notifyBluetoothMedia() const override;
+  void notifyUsbDrives(bool value) override;
+  bool notifyUsbDrives() const override;
+  void notifyAndroidAuto(bool value) override;
+  bool notifyAndroidAuto() const override;
+  void notifyDuration(int value) override;
+  int notifyDuration() const override;
+  void notifyQueueDuringAndroidAuto(bool value) override;
+  bool notifyQueueDuringAndroidAuto() const override;
 
   std::string getMp3MasterPath() const override;
   void setMp3MasterPath(const std::string &value) override;
@@ -163,6 +175,12 @@ private:
   bool hideWarning_;
   bool use24HourFormat_ = false;
   bool debugMode_ = false;
+  bool notifyBluetoothConnections_ = true;
+  bool notifyBluetoothMedia_ = true;
+  bool notifyUsbDrives_ = true;
+  bool notifyAndroidAuto_ = true;
+  int notifyDuration_ = 5;
+  bool notifyQueueDuringAndroidAuto_ = false;
   std::string mp3MasterPath_;
   std::string mp3SubFolder_;
   int32_t mp3Track_;
