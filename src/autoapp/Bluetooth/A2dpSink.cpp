@@ -17,6 +17,7 @@
 */
 
 #include <f1x/openauto/autoapp/Bluetooth/A2dpSink.hpp>
+#include <f1x/openauto/autoapp/Audio/SoftwareVolume.hpp>
 #include <QDBusArgument>
 #include <QDBusMessage>
 #include <QDBusUnixFileDescriptor>
@@ -131,6 +132,12 @@ snd_pcm_t* openOutputPcm() {
 }
 
 void writePcm(snd_pcm_t* pcm, const uint8_t* data, int frames) {
+  // The SBC decoder buffer is ours for the duration of this call, so the gain
+  // is applied in place before handing the samples to ALSA.
+  audio::SoftwareVolume::apply(
+      reinterpret_cast<int16_t*>(const_cast<uint8_t*>(data)),
+      frames * kOutChannels);
+
   const int16_t* samples = reinterpret_cast<const int16_t*>(data);
   int remaining = frames;
 

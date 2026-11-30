@@ -11,6 +11,15 @@ Item {
 
     signal openFileBrowser
 
+    // Which audio source the page is driving: the local file player or the
+    // paired phone via AVRCP (Bluetooth).
+    property bool bluetoothSource: false
+
+    onBluetoothSourceChanged: {
+        if (bluetoothSource && typeof backend !== "undefined")
+            progressSlider.value = backend.bluetoothMediaPosition;
+    }
+
     // Gradient background
     Rectangle {
         anchors.fill: parent
@@ -48,6 +57,62 @@ Item {
         font.family: Theme.fontFamily
         font.weight: Font.ExtraLight
         color: Theme.textPrimary
+    }
+
+    // Source selector: local files or the paired phone's media (AVRCP).
+    Row {
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.topMargin: 16
+        anchors.leftMargin: 32
+        spacing: 12
+
+        Rectangle {
+            width: 210
+            height: 56
+            radius: 28
+            color: !root.bluetoothSource ? Theme.primaryColor : Qt.rgba(1, 1, 1, 0.1)
+            border.width: 1
+            border.color: Qt.rgba(1, 1, 1, 0.2)
+
+            Text {
+                anchors.centerIn: parent
+                text: "Local"
+                font.pixelSize: Theme.fontSizeSmall
+                font.family: Theme.fontFamily
+                color: "#FFFFFF"
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                onClicked: root.bluetoothSource = false
+            }
+        }
+
+        Rectangle {
+            property bool btAvailable: typeof backend !== "undefined" && backend.bluetoothMediaAvailable
+            width: 210
+            height: 56
+            radius: 28
+            color: root.bluetoothSource ? Theme.primaryColor : Qt.rgba(1, 1, 1, 0.1)
+            border.width: 1
+            border.color: Qt.rgba(1, 1, 1, 0.2)
+            opacity: btAvailable ? 1.0 : 0.4
+
+            Text {
+                anchors.centerIn: parent
+                text: "Bluetooth"
+                font.pixelSize: Theme.fontSizeSmall
+                font.family: Theme.fontFamily
+                color: "#FFFFFF"
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                enabled: parent.btAvailable
+                onClicked: root.bluetoothSource = true
+            }
+        }
     }
 
     // Back arrow (left side of album art)
@@ -92,6 +157,11 @@ Item {
                 id: albumArt
                 anchors.fill: parent
                 source: {
+                    if (root.bluetoothSource) {
+                        if (typeof backend !== "undefined" && backend.bluetoothMediaArtUrl !== "")
+                            return backend.bluetoothMediaArtUrl;
+                        return Theme.imgPath + "album-hot.png";
+                    }
                     if (typeof audioPlayer !== "undefined" && audioPlayer.albumArtPath !== "")
                         return audioPlayer.albumArtPath;
                     return Theme.imgPath + "album-hot.png";
@@ -111,6 +181,11 @@ Item {
             Text {
                 width: parent.width
                 text: {
+                    if (root.bluetoothSource) {
+                        if (typeof backend !== "undefined" && backend.bluetoothMediaTitle !== "")
+                            return backend.bluetoothMediaTitle;
+                        return "No Bluetooth Media";
+                    }
                     if (typeof audioPlayer !== "undefined" && audioPlayer.trackTitle !== "")
                         return audioPlayer.trackTitle;
                     return "No Track";
@@ -126,6 +201,11 @@ Item {
             Text {
                 width: parent.width
                 text: {
+                    if (root.bluetoothSource) {
+                        if (typeof backend !== "undefined" && backend.bluetoothMediaAlbum !== "")
+                            return backend.bluetoothMediaAlbum;
+                        return "Bluetooth Audio";
+                    }
                     if (typeof audioPlayer !== "undefined" && audioPlayer.albumName !== "")
                         return audioPlayer.albumName;
                     return "No Album";
@@ -141,6 +221,11 @@ Item {
             Text {
                 width: parent.width
                 text: {
+                    if (root.bluetoothSource) {
+                        if (typeof backend !== "undefined" && backend.bluetoothMediaArtist !== "")
+                            return backend.bluetoothMediaArtist;
+                        return "Pair a phone to play";
+                    }
                     if (typeof audioPlayer !== "undefined" && audioPlayer.artistName !== "")
                         return audioPlayer.artistName;
                     return "Unknown Artist";
@@ -169,10 +254,18 @@ Item {
             id: progressSlider
             width: parent.width
             from: 0
-            to: typeof audioPlayer !== "undefined" ? Math.max(audioPlayer.duration, 1) : 1
-            enabled: typeof audioPlayer !== "undefined" && audioPlayer.playing
+            to: {
+                if (root.bluetoothSource)
+                    return Math.max(typeof backend !== "undefined" ? backend.bluetoothMediaDuration : 0, 1);
+                return typeof audioPlayer !== "undefined" ? Math.max(audioPlayer.duration, 1) : 1;
+            }
+            // AVRCP on this BlueZ build exposes no SetPosition, so the bar is a
+            // readout for Bluetooth and draggable only for local files.
+            enabled: root.bluetoothSource ? false : (typeof audioPlayer !== "undefined" && audioPlayer.playing)
 
             onMoved: {
+                if (root.bluetoothSource)
+                    return;
                 if (typeof audioPlayer !== "undefined")
                     audioPlayer.seek(value);
             }
@@ -181,8 +274,16 @@ Item {
             Connections {
                 target: typeof audioPlayer !== "undefined" ? audioPlayer : null
                 function onPositionChanged() {
-                    if (!progressSlider.pressed)
+                    if (!root.bluetoothSource && !progressSlider.pressed)
                         progressSlider.value = audioPlayer.position;
+                }
+            }
+
+            Connections {
+                target: typeof backend !== "undefined" ? backend : null
+                function onBluetoothMediaChanged() {
+                    if (root.bluetoothSource && !progressSlider.pressed)
+                        progressSlider.value = backend.bluetoothMediaPosition;
                 }
             }
 
@@ -229,7 +330,7 @@ Item {
             }
             Text {
                 id: totalTimeLabel
-                text: formatTime(typeof audioPlayer !== "undefined" ? audioPlayer.duration : 0)
+                text: formatTime(root.bluetoothSource ? (typeof backend !== "undefined" ? backend.bluetoothMediaDuration : 0) : (typeof audioPlayer !== "undefined" ? audioPlayer.duration : 0))
                 font.pixelSize: Theme.fontSizeXSmall
                 font.family: Theme.fontFamily
                 color: Theme.textSecondary
@@ -259,9 +360,11 @@ Item {
             source: Theme.imgPath + "File.png"
             fillMode: Image.PreserveAspectFit
             anchors.verticalCenter: parent.verticalCenter
+            opacity: root.bluetoothSource ? 0.3 : 1.0
             MouseArea {
                 anchors.fill: parent
                 anchors.margins: -20
+                enabled: !root.bluetoothSource
                 onClicked: root.openFileBrowser()
             }
         }
@@ -282,8 +385,14 @@ Item {
             MouseArea {
                 anchors.fill: parent
                 anchors.margins: -15
-                onClicked: if (typeof audioPlayer !== "undefined")
-                    audioPlayer.previousTrack()
+                onClicked: {
+                    if (root.bluetoothSource) {
+                        if (typeof backend !== "undefined")
+                            backend.bluetoothMediaPrevious();
+                    } else if (typeof audioPlayer !== "undefined") {
+                        audioPlayer.previousTrack();
+                    }
+                }
             }
         }
 
@@ -298,6 +407,10 @@ Item {
             width: 72
             height: 72
             source: {
+                if (root.bluetoothSource)
+                    return (typeof backend !== "undefined" && backend.bluetoothMediaPlaying)
+                        ? Theme.imgPath + "pause-hot.png"
+                        : Theme.imgPath + "play-hot.png";
                 if (typeof audioPlayer !== "undefined" && audioPlayer.playing)
                     return Theme.imgPath + "pause-hot.png";
                 return Theme.imgPath + "play-hot.png";
@@ -307,8 +420,14 @@ Item {
             MouseArea {
                 anchors.fill: parent
                 anchors.margins: -15
-                onClicked: if (typeof audioPlayer !== "undefined")
-                    audioPlayer.togglePlayPause()
+                onClicked: {
+                    if (root.bluetoothSource) {
+                        if (typeof backend !== "undefined")
+                            backend.bluetoothMediaPlayPause();
+                    } else if (typeof audioPlayer !== "undefined") {
+                        audioPlayer.togglePlayPause();
+                    }
+                }
             }
         }
 
@@ -328,8 +447,14 @@ Item {
             MouseArea {
                 anchors.fill: parent
                 anchors.margins: -15
-                onClicked: if (typeof audioPlayer !== "undefined")
-                    audioPlayer.nextTrack()
+                onClicked: {
+                    if (root.bluetoothSource) {
+                        if (typeof backend !== "undefined")
+                            backend.bluetoothMediaNext();
+                    } else if (typeof audioPlayer !== "undefined") {
+                        audioPlayer.nextTrack();
+                    }
+                }
             }
         }
 
@@ -350,10 +475,11 @@ Item {
             }
             fillMode: Image.PreserveAspectFit
             anchors.verticalCenter: parent.verticalCenter
-            opacity: (typeof audioPlayer !== "undefined" && audioPlayer.repeatMode > 0) ? 1.0 : 0.5
+            opacity: root.bluetoothSource ? 0.3 : ((typeof audioPlayer !== "undefined" && audioPlayer.repeatMode > 0) ? 1.0 : 0.5)
             MouseArea {
                 anchors.fill: parent
                 anchors.margins: -20
+                enabled: !root.bluetoothSource
                 onClicked: if (typeof audioPlayer !== "undefined")
                     audioPlayer.cycleRepeatMode()
             }

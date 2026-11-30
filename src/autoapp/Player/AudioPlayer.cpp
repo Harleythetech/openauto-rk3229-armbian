@@ -10,6 +10,7 @@
 #include <QStandardPaths>
 #include <f1x/openauto/autoapp/Player/AudioPlayer.hpp>
 #include <f1x/openauto/Common/Log.hpp>
+#include <f1x/openauto/autoapp/Audio/SoftwareVolume.hpp>
 
 extern "C"
 {
@@ -724,6 +725,14 @@ namespace f1x
 
                             if (converted > 0)
                             {
+                                // Software volume: the ALSA card has no mixer.
+                                if (swrOutFmt == AV_SAMPLE_FMT_S16)
+                                    audio::SoftwareVolume::apply(
+                                        reinterpret_cast<int16_t *>(outBuf), converted * 2);
+                                else if (swrOutFmt == AV_SAMPLE_FMT_S32)
+                                    audio::SoftwareVolume::apply(
+                                        reinterpret_cast<int32_t *>(outBuf), converted * 2);
+
                                 snd_pcm_sframes_t written = snd_pcm_writei(pcmHandle, outBuf, converted);
                                 if (written < 0)
                                 {

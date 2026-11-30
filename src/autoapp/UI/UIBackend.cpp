@@ -26,6 +26,7 @@
 #include <QCursor>
 #include <sys/sysinfo.h>
 #include <f1x/openauto/autoapp/UI/UIBackend.hpp>
+#include <f1x/openauto/autoapp/Audio/SoftwareVolume.hpp>
 #include <f1x/openauto/autoapp/Bluetooth/BluetoothManager.hpp>
 #include <f1x/openauto/Common/Log.hpp>
 
@@ -111,6 +112,8 @@ namespace f1x
                                 this, &UIBackend::bluetoothChanged);
                         connect(bluetoothManager_, &bluetooth::BluetoothManager::statusChanged,
                                 this, &UIBackend::bluetoothChanged);
+                        connect(bluetoothManager_, &bluetooth::BluetoothManager::mediaChanged,
+                                this, &UIBackend::bluetoothMediaChanged);
                     }
 
                     // Clock format and debug mode live in openauto.ini so they
@@ -137,6 +140,10 @@ namespace f1x
                             OPENAUTO_LOG(info) << "[UIBackend] Initial system volume: " << volume_ << "%";
                         }
                     }
+                    // Apply the cached volume to the software gain stage. The
+                    // ALSA cards on this board expose no mixer controls, so
+                    // this is what actually changes the loudness.
+                    audio::SoftwareVolume::setPercent(volume_);
                     // Update clock every second
                     connect(clockTimer_, &QTimer::timeout, this, &UIBackend::updateClock);
                     clockTimer_->start(1000);
@@ -516,6 +523,47 @@ namespace f1x
                 QVariantList UIBackend::bluetoothDiscoveredDevices() const
                 {
                     return bluetoothManager_ != nullptr ? bluetoothManager_->discoveredDevices() : QVariantList();
+                }
+
+                // ========== Bluetooth Media Getters ==========
+                bool UIBackend::bluetoothMediaAvailable() const
+                {
+                    return bluetoothManager_ != nullptr && bluetoothManager_->mediaAvailable();
+                }
+
+                QString UIBackend::bluetoothMediaTitle() const
+                {
+                    return bluetoothManager_ != nullptr ? bluetoothManager_->mediaTitle() : QString();
+                }
+
+                QString UIBackend::bluetoothMediaArtist() const
+                {
+                    return bluetoothManager_ != nullptr ? bluetoothManager_->mediaArtist() : QString();
+                }
+
+                QString UIBackend::bluetoothMediaAlbum() const
+                {
+                    return bluetoothManager_ != nullptr ? bluetoothManager_->mediaAlbum() : QString();
+                }
+
+                QString UIBackend::bluetoothMediaArtUrl() const
+                {
+                    return bluetoothManager_ != nullptr ? bluetoothManager_->mediaArtUrl() : QString();
+                }
+
+                bool UIBackend::bluetoothMediaPlaying() const
+                {
+                    return bluetoothManager_ != nullptr && bluetoothManager_->mediaPlaying();
+                }
+
+                int UIBackend::bluetoothMediaPosition() const
+                {
+                    return bluetoothManager_ != nullptr ? bluetoothManager_->mediaPosition() : 0;
+                }
+
+                int UIBackend::bluetoothMediaDuration() const
+                {
+                    return bluetoothManager_ != nullptr ? bluetoothManager_->mediaDuration() : 0;
                 }
 
                 // ========== WiFi Getters ==========
@@ -964,22 +1012,15 @@ namespace f1x
 
                 void UIBackend::setVolume(int value)
                 {
+                    value = std::clamp(value, 0, 100);
                     if (volume_ != value)
                     {
                         volume_ = value;
 
-                        // Map 0-100 percentage to 0-255 raw value for ALSA Master control
-                        int rawValue = static_cast<int>(value * 255.0 / 100.0 + 0.5);
-                        if (rawValue > 255)
-                            rawValue = 255;
-                        if (rawValue < 0)
-                            rawValue = 0;
-
-                        // Set system volume via amixer using raw value
-                        QProcess *proc = new QProcess();
-                        proc->start("amixer", QStringList() << "set" << "Master" << QString::number(rawValue));
-                        QObject::connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
-                                         proc, &QProcess::deleteLater);
+                        // The RK3229 cards expose no ALSA mixer controls, so
+                        // amixer is a no-op here. Every PCM path multiplies
+                        // its samples by this gain instead.
+                        audio::SoftwareVolume::setPercent(value);
 
                         emit volumeChanged();
                     }
@@ -1121,6 +1162,24 @@ namespace f1x
                 {
                     if (bluetoothManager_ != nullptr)
                         bluetoothManager_->refresh();
+                }
+
+                void UIBackend::bluetoothMediaPlayPause()
+                {
+                    if (bluetoothManager_ != nullptr)
+                        bluetoothManager_->mediaPlayPause();
+                }
+
+                void UIBackend::bluetoothMediaNext()
+                {
+                    if (bluetoothManager_ != nullptr)
+                        bluetoothManager_->mediaNext();
+                }
+
+                void UIBackend::bluetoothMediaPrevious()
+                {
+                    if (bluetoothManager_ != nullptr)
+                        bluetoothManager_->mediaPrevious();
                 }
 
                 // ========== Music Control Methods ==========
@@ -1272,6 +1331,11 @@ namespace f1x
                     if (minuteChanged || amPmChanged)
                         emit currentTimeChanged();
                     emit currentTimeWithSecondsChanged();
+
+                    // While the phone is playing, the progress bar interpolates
+                    // its position locally; repaint it on the one-second tick.
+                    if (bluetoothManager_ != nullptr && bluetoothManager_->mediaPlaying())
+                        emit bluetoothMediaChanged();
                 }
 
                 void UIBackend::updateSystemInfo()

@@ -112,6 +112,16 @@ namespace f1x
                     Q_PROPERTY(QVariantList bluetoothPairedDevices READ bluetoothPairedDevices NOTIFY bluetoothChanged)
                     Q_PROPERTY(QVariantList bluetoothDiscoveredDevices READ bluetoothDiscoveredDevices NOTIFY bluetoothChanged)
 
+                    // ========== Bluetooth Media (AVRCP) ==========
+                    Q_PROPERTY(bool bluetoothMediaAvailable READ bluetoothMediaAvailable NOTIFY bluetoothMediaChanged)
+                    Q_PROPERTY(QString bluetoothMediaTitle READ bluetoothMediaTitle NOTIFY bluetoothMediaChanged)
+                    Q_PROPERTY(QString bluetoothMediaArtist READ bluetoothMediaArtist NOTIFY bluetoothMediaChanged)
+                    Q_PROPERTY(QString bluetoothMediaAlbum READ bluetoothMediaAlbum NOTIFY bluetoothMediaChanged)
+                    Q_PROPERTY(QString bluetoothMediaArtUrl READ bluetoothMediaArtUrl NOTIFY bluetoothMediaChanged)
+                    Q_PROPERTY(bool bluetoothMediaPlaying READ bluetoothMediaPlaying NOTIFY bluetoothMediaChanged)
+                    Q_PROPERTY(int bluetoothMediaPosition READ bluetoothMediaPosition NOTIFY bluetoothMediaChanged)
+                    Q_PROPERTY(int bluetoothMediaDuration READ bluetoothMediaDuration NOTIFY bluetoothMediaChanged)
+
                     // ========== WiFi Settings ==========
                     Q_PROPERTY(bool wirelessProjectionEnabled READ wirelessProjectionEnabled WRITE setWirelessProjectionEnabled NOTIFY settingsChanged)
                     Q_PROPERTY(bool hotspotEnabled READ hotspotEnabled WRITE setHotspotEnabled NOTIFY settingsChanged)
@@ -212,6 +222,16 @@ namespace f1x
                     QVariantList bluetoothPairedDevices() const;
                     QVariantList bluetoothDiscoveredDevices() const;
 
+                    // ========== Bluetooth Media Getters ==========
+                    bool bluetoothMediaAvailable() const;
+                    QString bluetoothMediaTitle() const;
+                    QString bluetoothMediaArtist() const;
+                    QString bluetoothMediaAlbum() const;
+                    QString bluetoothMediaArtUrl() const;
+                    bool bluetoothMediaPlaying() const;
+                    int bluetoothMediaPosition() const;
+                    int bluetoothMediaDuration() const;
+
                     // ========== WiFi Getters ==========
                     bool wirelessProjectionEnabled() const;
                     bool hotspotEnabled() const;
@@ -296,6 +316,9 @@ namespace f1x
                     Q_INVOKABLE void disconnectBluetoothDevice(const QString &address);
                     Q_INVOKABLE void removeBluetoothDevice(const QString &address);
                     Q_INVOKABLE void refreshBluetooth();
+                    Q_INVOKABLE void bluetoothMediaPlayPause();
+                    Q_INVOKABLE void bluetoothMediaNext();
+                    Q_INVOKABLE void bluetoothMediaPrevious();
 
                     // ========== Music Control Methods ==========
                     Q_INVOKABLE void previousTrack();
@@ -322,6 +345,7 @@ namespace f1x
                     void use24HourFormatChanged();
                     void networkChanged();
                     void bluetoothChanged();
+                    void bluetoothMediaChanged();
                     void videoResolutionChanged();
                     void volumeChanged();
                     void settingsChanged();

@@ -17,6 +17,7 @@
 */
 
 #include <algorithm>
+#include <cstdlib>
 #include <f1x/openauto/autoapp/Bluetooth/BluetoothManager.hpp>
 #include <QDBusArgument>
 #include <QDBusConnection>
@@ -25,6 +26,7 @@
 #include <QDBusObjectPath>
 #include <QDBusPendingCallWatcher>
 #include <QDBusVariant>
+#include <QDateTime>
 #include <QMap>
 #include <QVariantMap>
 #include <f1x/openauto/Common/Log.hpp>
@@ -289,6 +291,31 @@ QVariantList BluetoothManager::discoveredDevices() const {
   return discoveredDevices_;
 }
 
+bool BluetoothManager::mediaAvailable() const {
+  return !mediaPlayerPath_.isEmpty();
+}
+
+QString BluetoothManager::mediaTitle() const { return mediaTitle_; }
+QString BluetoothManager::mediaArtist() const { return mediaArtist_; }
+QString BluetoothManager::mediaAlbum() const { return mediaAlbum_; }
+QString BluetoothManager::mediaArtUrl() const { return mediaArtUrl_; }
+bool BluetoothManager::mediaPlaying() const { return mediaPlaying_; }
+
+int BluetoothManager::mediaPosition() const {
+  if (!mediaPlaying_) {
+    return mediaPositionMs_;
+  }
+  const qint64 elapsed =
+      QDateTime::currentMSecsSinceEpoch() - mediaPositionStampMs_;
+  int position = mediaPositionMs_ + static_cast<int>(std::max<qint64>(0, elapsed));
+  if (mediaDurationMs_ > 0 && position > mediaDurationMs_) {
+    position = mediaDurationMs_;
+  }
+  return position;
+}
+
+int BluetoothManager::mediaDuration() const { return mediaDurationMs_; }
+
 void BluetoothManager::setStatus(const QString& message) {
   if (statusMessage_ == message) {
     return;
@@ -319,6 +346,7 @@ void BluetoothManager::refresh() {
     if (wasScanning) {
       emit scanningChanged();
     }
+    refreshMedia(QVariantMap());
   };
 
   if (!bus.isConnected() || !bus.interface()->isServiceRegistered(bluezService())) {
@@ -374,6 +402,7 @@ void BluetoothManager::refresh() {
 
   QVariantList paired;
   QVariantList discovered;
+  QVariantMap mediaPlayerProps;
 
   QDBusMessage objectsCall = QDBusMessage::createMethodCall(
       bluezService(), QStringLiteral("/"),
@@ -392,6 +421,24 @@ void BluetoothManager::refresh() {
     for (auto objectIt = objects.constBegin(); objectIt != objects.constEnd();
          ++objectIt) {
       const InterfaceMap &interfaces = objectIt.value();
+
+      // org.bluez.MediaPlayer1 is the phone's AVRCP player. Its properties
+      // already travel in this same GetManagedObjects reply, so the media state
+      // costs no extra D-Bus round trip.
+      const auto playerIt =
+          interfaces.constFind(QStringLiteral("org.bluez.MediaPlayer1"));
+      if (playerIt != interfaces.constEnd() && mediaPlayerProps.isEmpty()) {
+        const QVariantMap &playerProps = playerIt.value();
+        if (!playerProps.value(QStringLiteral("Device"))
+                 .value<QDBusObjectPath>()
+                 .path()
+                 .isEmpty()) {
+          mediaPlayerProps = playerProps;
+          mediaPlayerProps.insert(QStringLiteral("__path"),
+                                  objectIt.key().path());
+        }
+      }
+
       const auto deviceIt =
           interfaces.constFind(QStringLiteral("org.bluez.Device1"));
       if (deviceIt == interfaces.constEnd()) {
@@ -475,6 +522,7 @@ void BluetoothManager::refresh() {
 
   pairedDevices_ = paired;
   discoveredDevices_ = discovered;
+  refreshMedia(mediaPlayerProps);
 
   if (adapterChangedNow) {
     emit adapterChanged();
@@ -486,6 +534,73 @@ void BluetoothManager::refresh() {
     OPENAUTO_LOG(debug) << "[BluetoothManager] devices: " << paired.size()
                         << " paired, " << discovered.size() << " discovered";
     emit devicesChanged();
+  }
+}
+
+void BluetoothManager::refreshMedia(const QVariantMap& playerProps) {
+  const QString path = playerProps.value(QStringLiteral("__path")).toString();
+  const bool hadPlayer = !mediaPlayerPath_.isEmpty();
+
+  if (path.isEmpty()) {
+    if (hadPlayer) {
+      mediaPlayerPath_.clear();
+      mediaTitle_.clear();
+      mediaArtist_.clear();
+      mediaAlbum_.clear();
+      mediaArtUrl_.clear();
+      mediaPlaying_ = false;
+      mediaPositionMs_ = 0;
+      mediaDurationMs_ = 0;
+      mediaPositionStampMs_ = 0;
+      emit mediaChanged();
+    }
+    return;
+  }
+
+  const QString status =
+      playerProps.value(QStringLiteral("Status")).toString();
+  const int position = playerProps.value(QStringLiteral("Position")).toInt();
+
+  QVariantMap track;
+  const QVariant trackVariant = playerProps.value(QStringLiteral("Track"));
+  if (trackVariant.isValid()) {
+    track = qdbus_cast<QVariantMap>(trackVariant);
+  }
+
+  const QString title = track.value(QStringLiteral("Title")).toString();
+  const QString artist = track.value(QStringLiteral("Artist")).toString();
+  const QString album = track.value(QStringLiteral("Album")).toString();
+  const QString artUrl = track.value(QStringLiteral("ArtUrl")).toString();
+  const int duration = track.value(QStringLiteral("Duration")).toInt();
+
+  // Normal playback moves the position by roughly the poll interval, so that
+  // is not a change; the UI interpolates it between polls. A jump while paused
+  // (the phone seeked) is a real change.
+  const bool playingNow = (status == QStringLiteral("playing"));
+  const bool pausedPositionMoved = !mediaPlaying_ && position != mediaPositionMs_;
+  const bool metaChanged =
+      mediaPlayerPath_ != path || mediaTitle_ != title ||
+      mediaArtist_ != artist || mediaAlbum_ != album ||
+      mediaArtUrl_ != artUrl || mediaDurationMs_ != duration ||
+      mediaPlaying_ != playingNow;
+
+  mediaPlayerPath_ = path;
+  mediaTitle_ = title;
+  mediaArtist_ = artist;
+  mediaAlbum_ = album;
+  mediaArtUrl_ = artUrl;
+  mediaDurationMs_ = duration;
+  mediaPlaying_ = playingNow;
+  mediaPositionMs_ = position;
+  mediaPositionStampMs_ = QDateTime::currentMSecsSinceEpoch();
+
+  if (metaChanged) {
+    OPENAUTO_LOG(info) << "[BluetoothManager] media: " << title.toStdString()
+                       << " by " << artist.toStdString()
+                       << (mediaPlaying_ ? " (playing)" : " (paused)");
+  }
+  if (metaChanged || pausedPositionMoved) {
+    emit mediaChanged();
   }
 }
 
@@ -790,6 +905,48 @@ void BluetoothManager::unpairAll() {
     setStatus(QStringLiteral("All paired devices removed"));
     refresh();
   });
+}
+
+// ========== AVRCP media controls ==========
+
+void BluetoothManager::mediaPlayPause() {
+  runMediaMethod(mediaPlaying_ ? QStringLiteral("Pause")
+                               : QStringLiteral("Play"));
+}
+
+void BluetoothManager::mediaNext() { runMediaMethod(QStringLiteral("Next")); }
+
+void BluetoothManager::mediaPrevious() {
+  runMediaMethod(QStringLiteral("Previous"));
+}
+
+void BluetoothManager::runMediaMethod(const QString& method) {
+  if (mediaPlayerPath_.isEmpty()) {
+    return;
+  }
+
+  QDBusMessage call = QDBusMessage::createMethodCall(
+      bluezService(), mediaPlayerPath_,
+      QStringLiteral("org.bluez.MediaPlayer1"), method);
+  const QDBusMessage reply =
+      QDBusConnection::systemBus().call(call, QDBus::Block, 3000);
+  if (reply.type() == QDBusMessage::ErrorMessage) {
+    OPENAUTO_LOG(warning) << "[BluetoothManager] media " << method.toStdString()
+                          << " failed: " << reply.errorName().toStdString()
+                          << " " << reply.errorMessage().toStdString();
+    return;
+  }
+
+  // Give the buttons instant feedback; the next poll corrects any drift.
+  if (method == QStringLiteral("Play")) {
+    mediaPlaying_ = true;
+    mediaPositionStampMs_ = QDateTime::currentMSecsSinceEpoch();
+    emit mediaChanged();
+  } else if (method == QStringLiteral("Pause")) {
+    mediaPlaying_ = false;
+    emit mediaChanged();
+  }
+  QTimer::singleShot(400, this, &BluetoothManager::refresh);
 }
 
 }  // namespace f1x::openauto::autoapp::bluetooth

@@ -18,6 +18,7 @@
 
 #include <cstring> // for memset
 #include <f1x/openauto/Common/Log.hpp>
+#include <f1x/openauto/autoapp/Audio/SoftwareVolume.hpp>
 #include <f1x/openauto/autoapp/Projection/RtAudioOutput.hpp>
 
 #if defined(RTAUDIO_VERSION_MAJOR) && (RTAUDIO_VERSION_MAJOR >= 6)
@@ -276,6 +277,12 @@ namespace f1x
             memset(static_cast<char *>(outputBuffer) + bytesRead, 0,
                    bufferSize - bytesRead);
           }
+
+          // Hardware has no usable ALSA mixer on this board, so the volume
+          // slider is applied here, in the audio callback.
+          audio::SoftwareVolume::apply(
+              static_cast<int16_t *>(outputBuffer),
+              static_cast<int>(bufferSize / sizeof(int16_t)));
 
           return 0;
         }

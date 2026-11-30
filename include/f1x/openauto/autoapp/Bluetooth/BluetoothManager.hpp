@@ -68,6 +68,18 @@ class BluetoothManager : public QObject {
   QVariantList pairedDevices() const;
   QVariantList discoveredDevices() const;
 
+  // Bluetooth media (AVRCP). BlueZ exposes the phone's player as
+  // org.bluez.MediaPlayer1; these cache the last Track/Status snapshot so the
+  // local media page can show and control phone playback.
+  bool mediaAvailable() const;
+  QString mediaTitle() const;
+  QString mediaArtist() const;
+  QString mediaAlbum() const;
+  QString mediaArtUrl() const;
+  bool mediaPlaying() const;
+  int mediaPosition() const;
+  int mediaDuration() const;
+
  public slots:
   void refresh();
   void setPowered(bool powered);
@@ -81,12 +93,16 @@ class BluetoothManager : public QObject {
   void disconnectDevice(const QString& address);
   void removeDevice(const QString& address);
   void unpairAll();
+  void mediaPlayPause();
+  void mediaNext();
+  void mediaPrevious();
 
  signals:
   void adapterChanged();
   void devicesChanged();
   void scanningChanged();
   void statusChanged();
+  void mediaChanged();
 
  private slots:
   void onHostModeStateChanged(QBluetoothLocalDevice::HostMode state);
@@ -107,6 +123,8 @@ class BluetoothManager : public QObject {
   void runDeviceMethod(const QString& address, const QString& method,
                        const QString& inProgress, const QString& successLabel,
                        bool trustOnSuccess);
+  void refreshMedia(const QVariantMap& playerProps);
+  void runMediaMethod(const QString& method);
 
   configuration::IConfiguration::Pointer configuration_;
   std::unique_ptr<QBluetoothLocalDevice> localDevice_;
@@ -135,6 +153,18 @@ class BluetoothManager : public QObject {
   bool discoverable_ = false;
   bool pairable_ = false;
   bool scanning_ = false;
+
+  // AVRCP cache. The position is the BlueZ reading plus the time elapsed since
+  // it arrived, so the progress bar advances smoothly between polls.
+  QString mediaPlayerPath_;
+  QString mediaTitle_;
+  QString mediaArtist_;
+  QString mediaAlbum_;
+  QString mediaArtUrl_;
+  bool mediaPlaying_ = false;
+  int mediaPositionMs_ = 0;
+  int mediaDurationMs_ = 0;
+  qint64 mediaPositionStampMs_ = 0;
 };
 
 }  // namespace f1x::openauto::autoapp::bluetooth
