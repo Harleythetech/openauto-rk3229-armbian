@@ -20,9 +20,10 @@ set -e
 
 case "$1" in
     purge|remove)
-        # Disable Bluetooth service
-        # Note: Main app uses bash_profile autologin, not systemd
+        # Disable the head unit and the legacy Bluetooth daemon
         if [ -x /bin/systemctl ]; then
+            /bin/systemctl stop openauto-app.service 2>/dev/null || true
+            /bin/systemctl disable openauto-app.service 2>/dev/null || true
             /bin/systemctl stop openauto-btservice.service 2>/dev/null || true
             /bin/systemctl disable openauto-btservice.service 2>/dev/null || true
         fi

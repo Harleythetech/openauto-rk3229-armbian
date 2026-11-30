@@ -1,0 +1,43 @@
+#  * Project: OpenAuto
+#  * This file is part of openauto project.
+#  * Copyright (C) 2025 OpenCarDev Team
+#  *
+#  *  openauto is free software: you can redistribute it and/or modify
+#  *  it under the terms of the GNU General Public License as published by
+#  *  the Free Software Foundation; either version 3 of the License, or
+#  *  (at your option) any later version.
+#  *
+#  *  openauto is distributed in the hope that it will be useful,
+#  *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+#  *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+#  *  GNU General Public License for more details.
+#  *
+#  * You should have received a copy of the GNU General Public License
+#  * along with openauto. If not, see <http://www.gnu.org/licenses/>.
+
+[Unit]
+Description=OpenAuto Head Unit
+# Bluetooth is handled inside autoapp, but it needs bluetoothd running so its
+# pairing agent and A2DP sink can register.
+After=bluetooth.service
+Wants=bluetooth.service
+# A head unit must keep trying after a crash instead of staying dead. Disable
+# systemd's start-rate limiter; the app itself backs off with RestartSec.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+# openauto.ini is resolved relative to the working directory.
+WorkingDirectory=/home/harleyyyu
+ExecStart=/usr/bin/autoapp
+# EGLFS needs DRM master; give the previous process time to release it.
+KillSignal=SIGTERM
+TimeoutStopSec=10s
+# Restart on crash and on a clean unexpected exit. An explicit
+# "systemctl stop" still stops it normally.
+Restart=always
+RestartSec=2s
+User=root
+
+[Install]
+WantedBy=multi-user.target

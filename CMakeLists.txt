@@ -274,25 +274,16 @@ install(FILES packaging/asound.conf
     RENAME asound.conf.openauto
 )
 
-# Install systemd service files (btservice only - autoapp uses autologin + bash_profile)
-install(FILES 
+# Install systemd service files. openauto-app.service is the head unit itself:
+# it starts at boot and Restart=always brings the UI back after a crash.
+install(FILES
     packaging/systemd/openauto-btservice.service
+    packaging/systemd/openauto-app.service
     DESTINATION /lib/systemd/system
 )
 
-# Install systemd override for autologin on tty1 (HDMI console)
-# OpenAuto starts via .bash_profile when root logs in on tty1
-install(CODE "
-    execute_process(COMMAND \${CMAKE_COMMAND} -E make_directory \"\$ENV{DESTDIR}/etc/systemd/system/getty@tty1.service.d\")
-    file(WRITE \"\$ENV{DESTDIR}/etc/systemd/system/getty@tty1.service.d/override.conf\" \"[Service]\\nExecStart=\\nExecStart=-/sbin/agetty --autologin root --noclear %I \$TERM\\n\")
-")
-
-# Install bash_profile for OpenAuto autostart on tty1
-install(FILES packaging/bash_profile
-    DESTINATION /root
-    RENAME .bash_profile
-    PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE
-)
+# No tty1 autologin or login-shell restart loop: a second autoapp would fight
+# the unit for DRM master.
 
 # Create /opt/openauto directory structure
 install(DIRECTORY DESTINATION /opt/openauto)

@@ -4,7 +4,8 @@
 #
 # Run as root. Expects a staging directory (default /tmp/oa-deploy) containing:
 #   autoapp  btservice  openauto-runtime.tar.gz  eglfs.json  check-board.sh
-#   rk322x-01.toml  (IR keymap for the stock remote)
+#   rk322x-01.toml  openauto-app.service
+#   (rk322x-01.toml is the IR keymap for the stock remote)
 #
 # Usage: sudo bash deploy-board-remote.sh [STAGE_DIR] [GUI_USER]
 #
@@ -20,7 +21,7 @@ FFMPEG_VER="7:5.1.8-0+deb12u1-v4l2request1"
 SUITE="$(. /etc/os-release && echo "$VERSION_CODENAME")"
 
 [ "$(id -u)" -eq 0 ] || { echo "FATAL: run as root" >&2; exit 1; }
-for f in autoapp btservice openauto-runtime.tar.gz eglfs.json check-board.sh rk322x-01.toml; do
+for f in autoapp btservice openauto-runtime.tar.gz eglfs.json check-board.sh rk322x-01.toml openauto-app.service; do
     [ -f "$STAGE/$f" ] || { echo "FATAL: $STAGE/$f missing" >&2; exit 1; }
 done
 
@@ -113,8 +114,12 @@ rm -f /usr/local/bin/autoapp /usr/local/bin/btservice
 if [ -f "$STAGE/openauto-btservice.service" ]; then
     install -m 0644 "$STAGE/openauto-btservice.service" \
         /lib/systemd/system/openauto-btservice.service
-    systemctl daemon-reload
 fi
+if [ -f "$STAGE/openauto-app.service" ]; then
+    install -m 0644 "$STAGE/openauto-app.service" \
+        /lib/systemd/system/openauto-app.service
+fi
+systemctl daemon-reload
 
 # IR keymap. The kernel's rc-rk322x-tvbox table is built for remotes using NEC
 # address 0x4040; the stock box remote uses 0x01, so rc-core decodes scancodes
@@ -163,9 +168,11 @@ if [ -n "$GUI_USER" ] && id "$GUI_USER" >/dev/null 2>&1; then
     echo "   $GUI_USER added to render + video"
 fi
 
+systemctl enable openauto-app.service 2>/dev/null || true
 systemctl enable openauto-btservice.service 2>/dev/null || true
 systemctl restart bluetooth 2>/dev/null || true
 systemctl restart openauto-btservice.service 2>/dev/null || true
+systemctl restart openauto-app.service 2>/dev/null || true
 
 # --------------------------------------------------------------------------
 # 6. Preflight.

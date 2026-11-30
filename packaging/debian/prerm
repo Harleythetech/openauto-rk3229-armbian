@@ -20,9 +20,10 @@ set -e
 
 case "$1" in
     remove|upgrade|deconfigure)
-        # Stop Bluetooth service before removal/upgrade
-        # Note: Main app uses bash_profile autologin, not systemd
+        # Stop the head unit first so it releases DRM master before the
+        # binary is replaced. An explicit stop suppresses Restart=always.
         if [ -x /bin/systemctl ]; then
+            /bin/systemctl stop openauto-app.service || true
             /bin/systemctl stop openauto-btservice.service || true
         fi
         ;;

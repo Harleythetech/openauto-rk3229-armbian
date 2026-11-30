@@ -345,8 +345,8 @@ else
     echo "All build dependencies found."
 fi
 
-# Note: OpenAuto now uses autologin + .bash_profile instead of openauto.sh
-# The bash_profile is installed from packaging/bash_profile to /root/.bash_profile
+# Note: OpenAuto is started by the openauto-app systemd unit at boot, and the
+# unit restarts it after a crash. No .bash_profile hook is installed anymore.
 
 # Copy custom libraries from /root/deps/ if present
 # These include aasdk, aap_protobuf, and other dependencies

@@ -303,7 +303,7 @@ The DEB package installs:
 - `/usr/local/bin/autoapp` - Main application
 - `/usr/local/bin/btservice` - Bluetooth service
 - `/opt/openauto/` - Configuration and scripts
-- `/etc/systemd/system/openauto.service` - Systemd service
+- `/lib/systemd/system/openauto-app.service` - Head unit service (starts at boot, restarts on crash)
 
 ---
 

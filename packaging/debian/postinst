@@ -49,9 +49,17 @@ case "$1" in
             echo 0 > /sys/class/graphics/fbcon/cursor_blink || true
         fi
 
-        # Enable Bluetooth service (main app uses bash_profile autologin)
+        # Enable the head unit unit. It starts at boot and Restart=always keeps
+        # the UI alive after a crash.
         if [ -x /bin/systemctl ]; then
-            /bin/systemctl enable openauto-btservice.service || true
+            /bin/systemctl enable openauto-app.service || true
+            /bin/systemctl restart openauto-app.service || true
+        fi
+
+        # Legacy standalone Bluetooth daemon. autoapp owns Bluetooth now, so
+        # this stays installed but disabled.
+        if [ -x /bin/systemctl ]; then
+            /bin/systemctl disable openauto-btservice.service || true
         fi
 
         # Make the playback device shareable between the three Android Auto
@@ -72,9 +80,9 @@ case "$1" in
         echo "  - Audio: RTAudio ALSA (direct, no PulseAudio)"
         echo "  - Libraries: /opt/openauto/lib"
         echo ""
-        echo "OpenAuto will start automatically on login via ~/.bash_profile"
-        echo "To start Bluetooth service manually:"
-        echo "  sudo systemctl start openauto-btservice"
+        echo "OpenAuto will start automatically on boot via openauto-app.service."
+        echo "Check it with:"
+        echo "  sudo systemctl status openauto-app"
         echo ""
         echo "Note: getty@tty2 has been masked to prevent interference with the GUI."
         ;;

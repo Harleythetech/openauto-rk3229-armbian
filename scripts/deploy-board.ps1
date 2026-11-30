@@ -3,10 +3,11 @@
     Deploy the cross-built OpenAuto binaries to an RK3229 board over SSH.
 
 .DESCRIPTION
-    Uploads dist/autoapp, dist/btservice, the aasdk/aap_protobuf runtime bundle
-    and scripts/deploy-board-remote.sh, then runs the remote installer as root.
-    The remote installer is idempotent, so this is safe to re-run after every
-    rebuild.
+    Uploads dist/autoapp, dist/btservice, the aasdk/aap_protobuf runtime bundle,
+    the systemd units and scripts/deploy-board-remote.sh, then runs the remote
+    installer as root. The remote installer is idempotent, so this is safe to
+    re-run after every rebuild. openauto-app.service is enabled and restarted,
+    so the UI comes back after a crash or reboot.
 
     It also performs the two steps that are easy to miss and fail silently on
     this hardware:
@@ -149,6 +150,7 @@ $uploads = @(
     (Join-Path $repoRoot "packaging\ir\rk322x-01.toml"),
     (Join-Path $repoRoot "packaging\ir\99-ir-receiver-keyboard.rules"),
     (Join-Path $repoRoot "packaging\systemd\openauto-btservice.service"),
+    (Join-Path $repoRoot "packaging\systemd\openauto-app.service"),
     (Join-Path $PSScriptRoot "check-board.sh"),
     (Join-Path $PSScriptRoot "deploy-board-remote.sh")
 ) | ForEach-Object { [IO.Path]::GetFullPath($_) }
@@ -175,4 +177,4 @@ if ($Password) {
 if ($LASTEXITCODE -ne 0) { Fail "remote install failed" }
 
 Write-Host ""
-Write-Host "Deployed. Launch with:  ssh $hostPart autoapp" -ForegroundColor Green
+Write-Host "Deployed. Check with:  ssh $hostPart systemctl status openauto-app" -ForegroundColor Green

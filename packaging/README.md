@@ -12,8 +12,8 @@ packaging/
 │   ├── postrm      # Post-removal script
 │   └── preinst     # Pre-installation script
 ├── systemd/         # Systemd service files
-│   ├── openauto.service           # Main OpenAuto service
-│   └── openauto-btservice.service # Bluetooth service
+│   ├── openauto-app.service        # Main OpenAuto head unit
+│   └── openauto-btservice.service # Legacy Bluetooth service (disabled)
 └── udev/            # Udev rules
     └── 99-openauto.rules          # Android device USB access rules
 ```
@@ -24,12 +24,11 @@ packaging/
 Executed after package installation. Performs:
 - Reloads udev rules to apply Android device permissions
 - Reloads systemd daemon
-- Enables openauto and openauto-btservice systemd services
-- Does not auto-start services (user can start manually)
+- Enables and starts openauto-app, and keeps the legacy openauto-btservice disabled
 
 ### prerm
 Executed before package removal. Performs:
-- Stops openauto and openauto-btservice systemd services
+- Stops openauto-app and openauto-btservice systemd services
 
 ### postrm
 Executed after package removal. Performs:
@@ -40,18 +39,17 @@ Executed before package installation. Currently a placeholder.
 
 ## Systemd Services
 
-### openauto.service
+### openauto-app.service
 Main service that runs the `autoapp` binary. Configured to:
-- Start after network, sound, and bluetooth targets
-- Run as root with audio, video, and plugdev groups
-- Auto-restart on failure with 5-second delay
-- Use eglfs QT platform for direct framebuffer rendering
+- Start at boot (`multi-user.target`) and be enabled by the package
+- Run as root from `/home/harleyyyu`, where `openauto.ini` lives
+- Always restart after a crash (`Restart=always`, 2-second delay) with no
+  start-rate limit
+- Release DRM master cleanly on stop, so the next start can take the display
 
 ### openauto-btservice.service
-Bluetooth pairing service that runs the `btservice` binary. Configured to:
-- Start after bluetooth target
-- Run as root
-- Auto-restart on failure with 5-second delay
+Legacy standalone Bluetooth pairing service. Embedded Bluetooth in `autoapp`
+replaced it, so the package installs the unit but leaves it disabled.
 
 ## Udev Rules
 
@@ -94,11 +92,11 @@ sudo udevadm trigger
 # Install systemd services
 sudo cp packaging/systemd/*.service /lib/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable openauto.service
+sudo systemctl enable openauto-app.service
 sudo systemctl enable openauto-btservice.service
 
 # Start services
-sudo systemctl start openauto
+sudo systemctl start openauto-app
 sudo systemctl start openauto-btservice
 ```
 
@@ -111,15 +109,15 @@ After installation, verify:
 ls -l /lib/udev/rules.d/99-openauto.rules
 
 # Check services are enabled
-systemctl is-enabled openauto.service
+systemctl is-enabled openauto-app.service
 systemctl is-enabled openauto-btservice.service
 
 # Check services status
-systemctl status openauto
+systemctl status openauto-app
 systemctl status openauto-btservice
 
 # View service logs
-journalctl -u openauto -f
+journalctl -u openauto-app -f
 journalctl -u openauto-btservice -f
 ```
 
@@ -131,8 +129,8 @@ journalctl -u openauto-btservice -f
 3. Check device vendor ID: `lsusb` and add to rules if needed
 
 ### Service not starting
-1. Check service status: `systemctl status openauto`
-2. View logs: `journalctl -u openauto -n 50`
+1. Check service status: `systemctl status openauto-app`
+2. View logs: `journalctl -u openauto-app -n 50`
 3. Check binary exists: `which autoapp`
 4. Verify dependencies are installed
 
