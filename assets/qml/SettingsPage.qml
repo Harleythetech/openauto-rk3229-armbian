@@ -474,8 +474,9 @@ Item {
                 font.family: Theme.fontFamily
                 color: Theme.textSecondary
             }
-            Row {
-                spacing: Theme.spacing
+            Column {
+                width: parent.width
+                spacing: Theme.spacingSmall
                 SettingRadio {
                     text: "LHD"
                     checked: typeof backend !== "undefined" ? backend.leftHandDrive : true
@@ -508,8 +509,9 @@ Item {
                 font.pixelSize: Theme.fontSizeSmall
                 color: Theme.textSecondary
             }
-            Row {
-                spacing: Theme.spacing
+            Column {
+                width: parent.width
+                spacing: Theme.spacingSmall
                 SettingRadio {
                     text: "480p"
                     checked: typeof backend !== "undefined" && backend.videoResolution === "800x480"
@@ -546,8 +548,9 @@ Item {
                 font.pixelSize: Theme.fontSizeSmall
                 color: Theme.textSecondary
             }
-            Row {
-                spacing: Theme.spacing
+            Column {
+                width: parent.width
+                spacing: Theme.spacingSmall
                 SettingRadio {
                     text: "30 FPS"
                     checked: typeof backend !== "undefined" && backend.videoFPS === 30
@@ -1812,7 +1815,7 @@ Item {
             clicked();
         }
 
-        width: radioText.width + 56
+        width: parent.width
         height: 64
         radius: 32
         color: checked ? (radioMouseArea.pressed ? Qt.darker(Theme.primaryColor, 1.15) : Theme.primaryColor)
