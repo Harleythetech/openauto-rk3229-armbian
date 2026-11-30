@@ -296,6 +296,56 @@ sudo dpkg -i openauto_*.deb
 sudo ldconfig
 ```
 
+---
+
+## Fresh Board Install
+
+Use this after reflashing the board — no compiler, SDK or build tools are needed
+on the RK3229.
+
+### 1. Build the release on the PC
+
+```powershell
+./scripts/build-docker.ps1      # -> dist/autoapp, dist/btservice
+./scripts/make-release.ps1      # -> dist/openauto-rk3229.tar.gz
+```
+
+### 2. Copy it to the board
+
+```powershell
+pscp -pw <password> dist/openauto-rk3229.tar.gz user@<board>:/tmp/
+```
+
+### 3. Install on the board
+
+```bash
+tar -xzf /tmp/openauto-rk3229.tar.gz
+sudo bash openauto/install-openauto.sh
+```
+
+The installer is idempotent and does the whole host setup:
+
+- adds Jock's v4l2-request FFmpeg repository and installs the runtime,
+  Qt/QML, BlueZ and Mesa packages
+- installs `libaasdk` / `libaap_protobuf`, `autoapp`, `btservice`, `eglfs.json`,
+  the ALSA dmix config, the IR keymap and its udev rule
+- writes a systemd drop-in if `openauto.ini` lives outside
+  `/home/harleyyyu`, so the unit runs from the right directory
+- disables a display manager if the image ships one (it would hold DRM master)
+- enables `openauto-app` and keeps the legacy `btservice` disabled
+- runs `check-board.sh` and fails loudly if the image lacks lima, the V4L2
+  decoder nodes or the IR receiver
+
+Useful options:
+
+```bash
+sudo bash openauto/install-openauto.sh --gui-user pi
+sudo bash openauto/install-openauto.sh --config-dir /var/lib/openauto
+```
+
+An existing `openauto.ini` is never overwritten. This path targets the same
+Armbian image as the development board and needs internet access for apt.
+
 ### Package Contents
 
 The DEB package installs:

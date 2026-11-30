@@ -2,6 +2,9 @@
 # Board-side half of the deploy: installs everything the cross-built binaries
 # need at runtime. Idempotent - safe to re-run after every rebuild.
 #
+# Called by scripts/deploy-board.ps1 (over SSH) and by scripts/install-openauto.sh
+# (fresh install from a release tarball).
+#
 # Run as root. Expects a staging directory (default /tmp/oa-deploy) containing:
 #   autoapp  btservice  openauto-runtime.tar.gz  eglfs.json  check-board.sh
 #   rk322x-01.toml  openauto-app.service
@@ -169,9 +172,10 @@ if [ -n "$GUI_USER" ] && id "$GUI_USER" >/dev/null 2>&1; then
 fi
 
 systemctl enable openauto-app.service 2>/dev/null || true
-systemctl enable openauto-btservice.service 2>/dev/null || true
+# Bluetooth lives inside autoapp. The legacy standalone daemon must stay out
+# of the way or it fights the app for the adapter.
+systemctl disable --now openauto-btservice.service 2>/dev/null || true
 systemctl restart bluetooth 2>/dev/null || true
-systemctl restart openauto-btservice.service 2>/dev/null || true
 systemctl restart openauto-app.service 2>/dev/null || true
 
 # --------------------------------------------------------------------------
