@@ -12,6 +12,7 @@ Item {
     objectName: "settingsPage"
 
     property int selectedCategory: 0
+    readonly property bool mirrored: typeof backend !== "undefined" && !backend.leftHandDrive
     property var baseCategories: ["General", "Video", "Audio", "Input", "Bluetooth", "WiFi", "System", "About"]
     // The Debug category only exists while debug mode is on, so the switch in
     // General really gates the diagnostics UI.
@@ -116,24 +117,83 @@ Item {
         return col;
     }
 
-    function remoteLeft() {
-        if (navZone === 1) {
-            if (navItems.length > 0) {
-                var item = navItems[navRow];
-                if (typeof item.remoteAdjust === "function") {
-                    item.remoteAdjust(-1);
-                    return true;
-                }
-                // Inside a two-column grid, Left moves to the other column first.
-                if (navColumnOf(navRow) > 0) {
-                    navRow -= 1;
-                    applyNavFocus();
-                    ensureNavVisible(navItems[navRow]);
-                    return true;
-                }
+    // Move sideways inside the loaded category. Returns false when there is no
+    // control to take the step, so the caller can decide about the sidebar.
+    function contentStepLeft() {
+        if (navItems.length === 0)
+            return false;
+        var item = navItems[navRow];
+        if (typeof item.remoteAdjust === "function") {
+            // Sliders are mirrored by Qt, so their visual direction flips;
+            // dropdowns keep their logical order.
+            var sliderMirrored = root.mirrored && item.mirrored === true;
+            item.remoteAdjust(sliderMirrored ? 1 : -1);
+            return true;
+        }
+        var col = navColumnOf(navRow);
+        var stride = item.navStride || 1;
+        if (root.mirrored) {
+            // In a mirrored grid the first item is on the right, so the
+            // visually left neighbour is the next logical column.
+            if (col >= 0 && col < stride - 1 && navRow + 1 < navItems.length
+                    && (navItems[navRow + 1].navStride || 1) === stride) {
+                navRow += 1;
+                applyNavFocus();
+                ensureNavVisible(navItems[navRow]);
+                return true;
             }
-            // Also lets the sidebar be reached from categories with no
-            // focusable controls (e.g. About).
+        } else if (col > 0) {
+            navRow -= 1;
+            applyNavFocus();
+            ensureNavVisible(navItems[navRow]);
+            return true;
+        }
+        return false;
+    }
+
+    function contentStepRight() {
+        if (navItems.length === 0)
+            return false;
+        var item = navItems[navRow];
+        if (typeof item.remoteAdjust === "function") {
+            var sliderMirrored = root.mirrored && item.mirrored === true;
+            item.remoteAdjust(sliderMirrored ? -1 : 1);
+            return true;
+        }
+        var col = navColumnOf(navRow);
+        var stride = item.navStride || 1;
+        if (root.mirrored) {
+            // Visually right is the previous logical column.
+            if (col > 0) {
+                navRow -= 1;
+                applyNavFocus();
+                ensureNavVisible(navItems[navRow]);
+                return true;
+            }
+        } else if (col >= 0 && col < stride - 1 && navRow + 1 < navItems.length
+                   && (navItems[navRow + 1].navStride || 1) === stride) {
+            navRow += 1;
+            applyNavFocus();
+            ensureNavVisible(navItems[navRow]);
+            return true;
+        }
+        return false;
+    }
+
+    function remoteLeft() {
+        if (navZone === 0) {
+            // Sidebar is on the left in LHD and on the right in RHD.
+            if (root.mirrored) {
+                navZone = 1;
+                applyNavFocus();
+                ensureNavVisible(navItems[navRow]);
+            }
+            return true;
+        }
+        if (contentStepLeft())
+            return true;
+        // In LHD the sidebar is the left neighbour of the content.
+        if (!root.mirrored) {
             navZone = 0;
             applyNavFocus();
         }
@@ -142,25 +202,19 @@ Item {
 
     function remoteRight() {
         if (navZone === 0) {
-            navZone = 1;
-            applyNavFocus();
-            ensureNavVisible(navItems[navRow]);
-            return true;
-        }
-        if (navItems.length > 0) {
-            var item = navItems[navRow];
-            if (typeof item.remoteAdjust === "function") {
-                item.remoteAdjust(1);
-                return true;
-            }
-            // Inside a two-column grid, Right moves to the other column.
-            var col = navColumnOf(navRow);
-            var stride = item.navStride || 1;
-            if (col >= 0 && col < stride - 1 && navRow + 1 < navItems.length && (navItems[navRow + 1].navStride || 1) === stride) {
-                navRow += 1;
+            if (!root.mirrored) {
+                navZone = 1;
                 applyNavFocus();
                 ensureNavVisible(navItems[navRow]);
             }
+            return true;
+        }
+        if (contentStepRight())
+            return true;
+        // In RHD the sidebar is the right neighbour of the content.
+        if (root.mirrored) {
+            navZone = 0;
+            applyNavFocus();
         }
         return true;
     }
@@ -235,7 +289,7 @@ Item {
                     spacing: 8
 
                     Text {
-                        text: "‹" // This is NOT the keyboard "<". It is Alt+0139
+                        text: root.mirrored ? "›" : "‹" // This is NOT the keyboard "<". It is Alt+0139/0155
                         font.pixelSize: 48 // Make it larger than the text so it stands out
                         font.family: Theme.fontFamily
                         font.weight: Font.Thin
@@ -346,7 +400,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 // Keep clear of the title now that the body font is larger.
                 width: Math.max(0, parent.width - headerTitle.width - Theme.spacing)
-                horizontalAlignment: Text.AlignRight
+                horizontalAlignment: root.mirrored ? Text.AlignLeft : Text.AlignRight
                 elide: Text.ElideRight
                 text: {
                     var dateStr = typeof backend !== "undefined" ? backend.currentDate : "February 1, 2026";
@@ -1893,7 +1947,9 @@ Item {
             color: checked ? Theme.primaryColor : Qt.rgba(1, 1, 1, 0.2)
 
             Rectangle {
-                x: checked ? parent.width - width - 3 : 3
+                // Mirror the knob too: manual x is not touched by
+                // LayoutMirroring, and the Row/anchors around it are.
+                x: (checked !== root.mirrored) ? parent.width - width - 3 : 3
                 anchors.verticalCenter: parent.verticalCenter
                 width: 26
                 height: 26

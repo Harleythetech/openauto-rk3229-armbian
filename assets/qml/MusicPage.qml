@@ -11,6 +11,8 @@ Item {
 
     signal openFileBrowser
 
+    readonly property bool mirrored: typeof backend !== "undefined" && !backend.leftHandDrive
+
     // Which audio source the page drives, detected automatically: the side that
     // started playing last wins, and pausing keeps showing the same side. If a
     // phone is connected when the page opens, its media is shown; otherwise the
@@ -85,12 +87,12 @@ Item {
         color: Theme.textPrimary
     }
 
-    // Back arrow (left side of album art)
+    // Back arrow (left side of album art, right when mirrored)
     Text {
         anchors.left: parent.left
         anchors.verticalCenter: parent.verticalCenter
         anchors.leftMargin: 32
-        text: "‹"
+        text: root.mirrored ? "›" : "‹"
         font.pixelSize: 72
         font.weight: Font.Light
         color: Theme.textPrimary
@@ -164,6 +166,8 @@ Item {
                 font.family: Theme.fontFamily
                 font.weight: Font.Normal
                 color: Theme.textPrimary
+                // Keep the text against the album art when the row mirrors.
+                horizontalAlignment: root.mirrored ? Text.AlignRight : Text.AlignLeft
                 elide: Text.ElideRight
             }
 
@@ -184,6 +188,7 @@ Item {
                 font.family: Theme.fontFamily
                 font.weight: Font.Light
                 color: Theme.textPrimary
+                horizontalAlignment: root.mirrored ? Text.AlignRight : Text.AlignLeft
                 elide: Text.ElideRight
             }
 
@@ -204,6 +209,7 @@ Item {
                 font.family: Theme.fontFamily
                 font.weight: Font.Light
                 color: Theme.textSecondary
+                horizontalAlignment: root.mirrored ? Text.AlignRight : Text.AlignLeft
                 elide: Text.ElideRight
             }
         }
@@ -215,6 +221,10 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: controlsRow.top
         anchors.bottomMargin: 16
+
+        // The custom track draws from visualPosition as a left-to-right width,
+        // so keep this block unmirrored; elapsed time stays on the left.
+        LayoutMirroring.enabled: false
 
         // CHANGE 1: Use full width minus margins (50px left + 50px right = 100)
         width: parent.width - 300

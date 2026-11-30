@@ -61,6 +61,9 @@ Rectangle {
             id: volumeSlider
             anchors.verticalCenter: parent.verticalCenter
             width: parent.width - 28 - 50 - 36
+            // The custom track draws visualPosition as a left-to-right width,
+            // so keep the slider itself unmirrored; the Row still mirrors.
+            LayoutMirroring.enabled: false
             from: 0
             to: 100
             stepSize: 1

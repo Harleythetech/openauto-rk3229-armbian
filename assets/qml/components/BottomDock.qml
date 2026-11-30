@@ -17,6 +17,9 @@ Rectangle {
     // Remote/keyboard cursor. -1 means "no cursor": the dock just reflects the
     // active page (currentIndex). Moving with the arrow keys turns it on.
     property int focusIndex: -1
+    // Set by Main.qml. The Row order itself is handled by LayoutMirroring;
+    // this is only needed for the manually positioned focus ring.
+    property bool mirrored: false
 
     height: Theme.dockHeight
     color: Theme.dockColor
@@ -197,7 +200,11 @@ Rectangle {
     // Declared last so it draws above the buttons.
     Rectangle {
         visible: root.focusIndex >= 0
-        x: root.focusIndex * (root.width / 5) + 4
+        // LayoutMirroring reverses the Row but not this manually positioned
+        // ring, so mirror its slot from the right edge instead.
+        x: (root.mirrored
+            ? root.width - (root.focusIndex + 1) * (root.width / 5)
+            : root.focusIndex * (root.width / 5)) + 4
         y: 3
         width: root.width / 5 - 8
         height: root.height - 6

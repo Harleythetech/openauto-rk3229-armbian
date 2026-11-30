@@ -17,6 +17,14 @@ ApplicationWindow {
     title: "OpenAuto - " + width + "x" + height
     color: Theme.gradientTop
 
+    // Right-hand drive mirrors the whole local UI: dock order, side panels,
+    // back arrows and the clock corner all follow the driving side. Android
+    // Auto's own layout is handled separately in the service discovery.
+    readonly property bool mirrored: typeof backend !== "undefined" && !backend.leftHandDrive
+
+    LayoutMirroring.enabled: mirrored
+    LayoutMirroring.childrenInherit: true
+
     // Restored when the remote's mute key is pressed a second time.
     property int volumeBeforeMute: 80
 
@@ -90,6 +98,7 @@ ApplicationWindow {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         height: Theme.dockHeight
+        mirrored: mainWindow.mirrored
 
         onHomeClicked: showHomePage()
         onMusicClicked: showMusicPage()
@@ -119,7 +128,7 @@ ApplicationWindow {
         anchors.topMargin: 16
         anchors.rightMargin: 24
         width: Math.max(0, parent.width - 48)
-        horizontalAlignment: Text.AlignRight
+        horizontalAlignment: mainWindow.mirrored ? Text.AlignLeft : Text.AlignRight
         elide: Text.ElideRight
         text: typeof backend !== "undefined" ? backend.notificationText : ""
         visible: typeof backend !== "undefined" && backend.notificationActive && text !== ""
@@ -203,6 +212,10 @@ ApplicationWindow {
 
     function moveDockFocus(step) {
         var count = 5;
+        // The dock is laid out in reverse when the UI is mirrored, so the
+        // arrow that moves visually left is the opposite index step.
+        if (bottomDock.mirrored)
+            step = -step;
         var i = bottomDock.focusIndex;
         if (i < 0)
             i = bottomDock.currentIndex;

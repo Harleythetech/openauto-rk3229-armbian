@@ -10,6 +10,8 @@ Item {
     id: root
     objectName: "homePage"
 
+    readonly property bool mirrored: typeof backend !== "undefined" && !backend.leftHandDrive
+
     // Gradient background
     Rectangle {
         anchors.fill: parent
@@ -81,12 +83,13 @@ Item {
         }
     }
 
-    // Right navigation arrow - goes to music player
+    // Navigation arrow - points towards the music player. It moves to the left
+    // edge and points left when the UI is mirrored for right-hand drive.
     Text {
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
         anchors.rightMargin: 32
-        text: "›"
+        text: root.mirrored ? "‹" : "›"
         font.pixelSize: 72
         font.weight: Font.Light
         color: Theme.textPrimary

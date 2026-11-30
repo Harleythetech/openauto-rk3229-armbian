@@ -14,6 +14,8 @@ Item {
     signal playFile(string filePath)
     signal playFolder(string folderPath)
 
+    readonly property bool mirrored: typeof backend !== "undefined" && !backend.leftHandDrive
+
     // Reusable folder icon component
     Component {
         id: folderIconComponent
@@ -53,7 +55,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             spacing: 6
             Text {
-                text: "‹" // This is NOT the keyboard "<". It is Alt+0139
+                text: root.mirrored ? "›" : "‹" // This is NOT the keyboard "<". It is Alt+0139/0155
                 font.pixelSize: 48 // Make it larger than the text so it stands out
                 font.family: Theme.fontFamily
                 font.weight: Font.Thin
@@ -105,9 +107,9 @@ Item {
             font.family: Theme.fontFamily
             font.weight: Font.ExtraLight
             color: Theme.textPrimary
-            // Stay clear of the Return control on the left.
+            // Stay clear of the Return control.
             width: parent.width - 220
-            horizontalAlignment: Text.AlignRight
+            horizontalAlignment: root.mirrored ? Text.AlignLeft : Text.AlignRight
             elide: Text.ElideRight
         }
     }
