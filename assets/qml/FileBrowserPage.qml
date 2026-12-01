@@ -175,6 +175,13 @@ Item {
                     radius: 8
                     color: refreshMouseArea.pressed ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.06)
 
+                    Behavior on color {
+                        ColorAnimation {
+                            duration: Theme.animFast
+                            easing.type: Theme.animEasing
+                        }
+                    }
+
                     Text {
                         anchors.centerIn: parent
                         text: "Refresh"
@@ -234,6 +241,13 @@ Item {
                             return driveMouseArea.pressed ? Qt.rgba(1, 1, 1, 0.12) : "transparent";
                         }
 
+                        Behavior on color {
+                            ColorAnimation {
+                                duration: Theme.animFast
+                                easing.type: Theme.animEasing
+                            }
+                        }
+
                         // Active indicator bar
                         Rectangle {
                             anchors.left: parent.left
@@ -245,6 +259,13 @@ Item {
                                 if (typeof fileBrowser !== "undefined" && fileBrowser.currentVolumeName === modelData.name)
                                     return Theme.primaryColor;
                                 return "transparent";
+                            }
+
+                            Behavior on color {
+                                ColorAnimation {
+                                    duration: Theme.animNormal
+                                    easing.type: Theme.animEasing
+                                }
                             }
                         }
 
@@ -339,6 +360,21 @@ Item {
                         color: upMouseArea.pressed ? Qt.rgba(1, 1, 1, 0.15) : Qt.rgba(1, 1, 1, 0.05)
                         visible: (typeof fileBrowser !== "undefined") ? (fileBrowser.currentPath !== "") : true
 
+                        scale: upMouseArea.pressed ? 0.94 : 1.0
+
+                        Behavior on color {
+                            ColorAnimation {
+                                duration: Theme.animFast
+                                easing.type: Theme.animEasing
+                            }
+                        }
+                        Behavior on scale {
+                            NumberAnimation {
+                                duration: Theme.animFast
+                                easing.type: Theme.animEasing
+                            }
+                        }
+
                         Text {
                             anchors.centerIn: parent
                             text: "↑"
@@ -423,6 +459,13 @@ Item {
                     width: fileListView.width
                     height: 72
                     color: fileMouseArea.pressed ? Qt.rgba(1, 1, 1, 0.08) : "transparent"
+
+                    Behavior on color {
+                        ColorAnimation {
+                            duration: Theme.animFast
+                            easing.type: Theme.animEasing
+                        }
+                    }
 
                     // Bottom border
                     Rectangle {

@@ -94,8 +94,17 @@ Item {
         font.weight: Font.Light
         color: Theme.textPrimary
         opacity: 0.7
+        scale: navMouseArea.pressed ? 0.9 : 1.0
+
+        Behavior on scale {
+            NumberAnimation {
+                duration: Theme.animFast
+                easing.type: Theme.animEasing
+            }
+        }
 
         MouseArea {
+            id: navMouseArea
             anchors.fill: parent
             anchors.margins: -20
             onClicked: navigateMusic()

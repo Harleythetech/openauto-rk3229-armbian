@@ -236,7 +236,7 @@ Item {
     function remoteKey(event) {
         // The passphrase pad is modal: while it is open every key belongs to
         // it, including Back (which cancels the dialog).
-        if (wifiKeyboard.visible)
+        if (wifiKeyboard.active)
             return wifiKeyboard.handleKey(event);
         switch (event.key) {
         case Qt.Key_Up:
@@ -342,6 +342,13 @@ Item {
                     border.width: root.navZone === 0 && root.selectedCategory === index ? 2 : 0
                     border.color: Theme.primaryColor
 
+                    Behavior on color {
+                        ColorAnimation {
+                            duration: Theme.animFast
+                            easing.type: Theme.animEasing
+                        }
+                    }
+
                     Rectangle {
                         anchors.left: parent.left
                         anchors.verticalCenter: parent.verticalCenter
@@ -349,6 +356,13 @@ Item {
                         height: parent.height * 0.6
                         color: root.selectedCategory === index ? Theme.primaryColor : "transparent"
                         radius: 2
+
+                        Behavior on color {
+                            ColorAnimation {
+                                duration: Theme.animNormal
+                                easing.type: Theme.animEasing
+                            }
+                        }
                     }
 
                     Text {
@@ -457,9 +471,28 @@ Item {
                 id: contentLoader
                 // Leave the right-hand gutter to the scroll bar.
                 width: parent.width - 12
+                opacity: 1
                 // Category contents differ in height and in which controls they
                 // contain; rebuild the remote-navigation list whenever they swap.
-                onItemChanged: root.refreshNavItems()
+                onItemChanged: {
+                    root.refreshNavItems()
+                    if (Theme.animationsEnabled) {
+                        contentLoader.opacity = 0
+                        contentFade.restart()
+                    } else {
+                        contentLoader.opacity = 1
+                    }
+                }
+                // A short fade masks the instant component swap.
+                NumberAnimation {
+                    id: contentFade
+                    target: contentLoader
+                    property: "opacity"
+                    from: 0
+                    to: 1
+                    duration: Theme.animSlow
+                    easing.type: Theme.animEasing
+                }
                 sourceComponent: {
                     // Select by name: the Debug category appears and
                     // disappears, which shifts the numeric indexes.
@@ -520,6 +553,21 @@ Item {
                     if (typeof backend !== "undefined")
                         backend.setDebugMode(value);
                 }
+            }
+            SettingToggle {
+                label: "Performance Mode"
+                checked: typeof backend !== "undefined" ? backend.performanceMode : false
+                onToggled: function (value) {
+                    if (typeof backend !== "undefined")
+                        backend.setPerformanceMode(value);
+                }
+            }
+            Text {
+                width: parent.width
+                text: "Turns off the UI animations. Enable it if the interface feels sluggish."
+                font.pixelSize: Theme.fontSizeSmall
+                font.family: Theme.fontFamily
+                color: Theme.textSecondary
             }
 
             Item {
@@ -2234,6 +2282,13 @@ Item {
         border.width: remoteFocus ? 2 : 0
         border.color: Theme.primaryColor
 
+        Behavior on color {
+            ColorAnimation {
+                duration: Theme.animFast
+                easing.type: Theme.animEasing
+            }
+        }
+
         // Whole-row click target (covers label + switch)
         MouseArea {
             id: toggleMouseArea
@@ -2263,6 +2318,13 @@ Item {
             radius: 16
             color: checked ? Theme.primaryColor : Qt.rgba(1, 1, 1, 0.2)
 
+            Behavior on color {
+                ColorAnimation {
+                    duration: Theme.animNormal
+                    easing.type: Theme.animEasing
+                }
+            }
+
             Rectangle {
                 // Mirror the knob too: manual x is not touched by
                 // LayoutMirroring, and the Row/anchors around it are.
@@ -2272,6 +2334,13 @@ Item {
                 height: 26
                 radius: 13
                 color: "#FFFFFF"
+
+                Behavior on x {
+                    NumberAnimation {
+                        duration: Theme.animNormal
+                        easing.type: Theme.animEasing
+                    }
+                }
             }
             // No MouseArea here — parent Rectangle handles all clicks
         }
@@ -2294,6 +2363,21 @@ Item {
                        : Qt.rgba(1, 1, 1, radioMouseArea.pressed ? 0.22 : 0.1)
         border.width: remoteFocus ? 2 : 1
         border.color: remoteFocus ? Theme.primaryColor : (checked ? Theme.primaryColor : Qt.rgba(1, 1, 1, 0.2))
+
+        scale: radioMouseArea.pressed ? 0.98 : 1.0
+
+        Behavior on color {
+            ColorAnimation {
+                duration: Theme.animFast
+                easing.type: Theme.animEasing
+            }
+        }
+        Behavior on scale {
+            NumberAnimation {
+                duration: Theme.animFast
+                easing.type: Theme.animEasing
+            }
+        }
 
         Text {
             id: radioText
@@ -2335,6 +2419,21 @@ Item {
         border.color: remoteFocus ? Theme.primaryColor
                       : (destructive ? Theme.dangerColor : Qt.rgba(1, 1, 1, 0.12))
         opacity: enabled ? 1.0 : 0.45
+
+        scale: enabled && buttonMouseArea.pressed ? 0.98 : 1.0
+
+        Behavior on color {
+            ColorAnimation {
+                duration: Theme.animFast
+                easing.type: Theme.animEasing
+            }
+        }
+        Behavior on scale {
+            NumberAnimation {
+                duration: Theme.animFast
+                easing.type: Theme.animEasing
+            }
+        }
 
         Text {
             id: buttonLabel

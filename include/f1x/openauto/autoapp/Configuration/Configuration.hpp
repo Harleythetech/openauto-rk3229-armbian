@@ -70,6 +70,8 @@ public:
   bool use24HourFormat() const override;
   void debugMode(bool value) override;
   bool debugMode() const override;
+  void performanceMode(bool value) override;
+  bool performanceMode() const override;
   void notifyBluetoothConnections(bool value) override;
   bool notifyBluetoothConnections() const override;
   void notifyBluetoothMedia(bool value) override;
@@ -175,6 +177,7 @@ private:
   bool hideWarning_;
   bool use24HourFormat_ = false;
   bool debugMode_ = false;
+  bool performanceMode_ = false;
   bool notifyBluetoothConnections_ = true;
   bool notifyBluetoothMedia_ = true;
   bool notifyUsbDrives_ = true;

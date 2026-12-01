@@ -85,6 +85,20 @@ QtObject {
     // Transparency for overlays
     readonly property real overlayOpacity: 0.85
 
+    // ============================================================================
+    // Motion
+    //
+    // Every animation in the UI takes its duration from here. Performance Mode
+    // (Settings -> General) sets them all to 0 ms, which turns the transitions
+    // into instant state changes without per-component conditionals.
+    // ============================================================================
+    readonly property bool animationsEnabled: !(typeof backend !== "undefined" && backend.performanceMode)
+
+    readonly property int animFast: animationsEnabled ? 90 : 0     // press feedback, focus moves
+    readonly property int animNormal: animationsEnabled ? 170 : 0  // switches, fades
+    readonly property int animSlow: animationsEnabled ? 240 : 0    // page transitions
+    readonly property int animEasing: Easing.OutCubic
+
     // Asset path resolver — works in both qrc:// (compiled) and local file (Design Studio/qmlscene)
     readonly property string imgPath: {
         var url = Qt.resolvedUrl(".");

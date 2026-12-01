@@ -48,7 +48,8 @@ ApplicationWindow {
         source: Theme.imgPath + "font/ReadexPro-Bold.ttf"
     }
 
-    // No animations - instant transitions for low-end hardware
+    // Motion is centralised in Theme: subtle by default, instant when
+    // Performance Mode is on in Settings -> General.
 
     // Main content area (above dock)
     StackView {
@@ -58,13 +59,43 @@ ApplicationWindow {
         anchors.right: parent.right
         anchors.bottom: bottomDock.top
 
-        // Disable all animations for performance
-        pushEnter: null
-        pushExit: null
-        popEnter: null
-        popExit: null
-        replaceEnter: null
-        replaceExit: null
+        // Subtle cross-fades between pages. The retiring page stays fully
+        // opaque underneath while the new one fades in, so the background
+        // never flashes. Durations come from Theme, and Performance Mode
+        // collapses them to 0 ms.
+        pushEnter: Transition {
+            NumberAnimation {
+                property: "opacity"
+                from: 0.0
+                to: 1.0
+                duration: Theme.animSlow
+                easing.type: Theme.animEasing
+            }
+        }
+        pushExit: Transition {
+        }
+        popEnter: Transition {
+        }
+        popExit: Transition {
+            NumberAnimation {
+                property: "opacity"
+                from: 1.0
+                to: 0.0
+                duration: Theme.animSlow
+                easing.type: Theme.animEasing
+            }
+        }
+        replaceEnter: Transition {
+            NumberAnimation {
+                property: "opacity"
+                from: 0.0
+                to: 1.0
+                duration: Theme.animSlow
+                easing.type: Theme.animEasing
+            }
+        }
+        replaceExit: Transition {
+        }
 
         initialItem: homePageComponent
 
@@ -131,7 +162,15 @@ ApplicationWindow {
         horizontalAlignment: mainWindow.mirrored ? Text.AlignLeft : Text.AlignRight
         elide: Text.ElideRight
         text: typeof backend !== "undefined" ? backend.notificationText : ""
-        visible: typeof backend !== "undefined" && backend.notificationActive && text !== ""
+        visible: opacity > 0
+        opacity: (typeof backend !== "undefined" && backend.notificationActive
+                  && text !== "") ? 1.0 : 0.0
+        Behavior on opacity {
+            NumberAnimation {
+                duration: Theme.animNormal
+                easing.type: Theme.animEasing
+            }
+        }
         font.pixelSize: Theme.fontSizeLarge
         font.family: Theme.fontFamily
         font.weight: Font.ExtraLight

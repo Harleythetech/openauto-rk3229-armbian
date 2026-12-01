@@ -185,6 +185,7 @@ void Configuration::load() {
   hideWarning_ = settings.value("HideWarning", false).toBool();
   use24HourFormat_ = settings.value("Use24HourFormat", false).toBool();
   debugMode_ = settings.value("DebugMode", false).toBool();
+  performanceMode_ = settings.value("PerformanceMode", false).toBool();
   handednessOfTrafficType_ = static_cast<HandednessOfTrafficType>(
       settings
           .value("HandednessOfTraffic",
@@ -313,6 +314,7 @@ void Configuration::reset() {
   hideWarning_ = false;
   use24HourFormat_ = false;
   debugMode_ = false;
+  performanceMode_ = false;
   notifyBluetoothConnections_ = true;
   notifyBluetoothMedia_ = true;
   notifyUsbDrives_ = true;
@@ -357,6 +359,7 @@ void Configuration::save() {
   settings.setValue("HideWarning", hideWarning_);
   settings.setValue("Use24HourFormat", use24HourFormat_);
   settings.setValue("DebugMode", debugMode_);
+  settings.setValue("PerformanceMode", performanceMode_);
   settings.endGroup();
 
   settings.beginGroup("Audio");
@@ -495,6 +498,10 @@ bool Configuration::use24HourFormat() const { return use24HourFormat_; }
 void Configuration::debugMode(bool value) { debugMode_ = value; }
 
 bool Configuration::debugMode() const { return debugMode_; }
+
+void Configuration::performanceMode(bool value) { performanceMode_ = value; }
+
+bool Configuration::performanceMode() const { return performanceMode_; }
 
 void Configuration::notifyBluetoothConnections(bool value) {
   notifyBluetoothConnections_ = value;

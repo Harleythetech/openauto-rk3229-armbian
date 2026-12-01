@@ -42,8 +42,20 @@ Item {
     signal accepted(string value)
     signal cancelled()
 
-    visible: false
+    // `active` gates remote input the moment the pad starts closing, while
+    // `visible` stays true until its fade-out reaches zero.
+    property bool active: false
+
+    visible: opacity > 0
+    opacity: 0
     z: 300
+
+    Behavior on opacity {
+        NumberAnimation {
+            duration: Theme.animNormal
+            easing.type: Theme.animEasing
+        }
+    }
 
     function open(initialText, promptText, hintText) {
         text = initialText || "";
@@ -53,11 +65,13 @@ Item {
         symbols = false;
         row = 0;
         col = 0;
-        visible = true;
+        active = true;
+        opacity = 1;
     }
 
     function close() {
-        visible = false;
+        active = false;
+        opacity = 0;
     }
 
     function charLabel(character) {

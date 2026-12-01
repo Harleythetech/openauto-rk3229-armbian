@@ -75,6 +75,10 @@ public:
   virtual bool use24HourFormat() const = 0;
   virtual void debugMode(bool value) = 0;
   virtual bool debugMode() const = 0;
+  // Turns the QML transitions into instant state changes. Stored in
+  // openauto.ini so the choice survives a reboot.
+  virtual void performanceMode(bool value) = 0;
+  virtual bool performanceMode() const = 0;
 
   // One-line system notifications (Bluetooth, USB, Android Auto). Stored in
   // openauto.ini next to the other QML UI preferences.

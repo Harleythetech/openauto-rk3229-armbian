@@ -22,6 +22,21 @@ Rectangle {
     border.width: Theme.borderWidth
     border.color: Theme.borderColor
 
+    scale: mouseArea.pressed ? 0.97 : 1.0
+
+    Behavior on color {
+        ColorAnimation {
+            duration: Theme.animFast
+            easing.type: Theme.animEasing
+        }
+    }
+    Behavior on scale {
+        NumberAnimation {
+            duration: Theme.animFast
+            easing.type: Theme.animEasing
+        }
+    }
+
     Column {
         anchors.centerIn: parent
         spacing: Theme.spacingSmall

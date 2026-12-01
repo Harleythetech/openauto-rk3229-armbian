@@ -142,6 +142,7 @@ namespace f1x
                     Q_PROPERTY(bool disableShutdown READ disableShutdown WRITE setDisableShutdown NOTIFY settingsChanged)
                     Q_PROPERTY(bool disableScreenOff READ disableScreenOff WRITE setDisableScreenOff NOTIFY settingsChanged)
                     Q_PROPERTY(bool debugMode READ debugMode WRITE setDebugMode NOTIFY settingsChanged)
+                    Q_PROPERTY(bool performanceMode READ performanceMode WRITE setPerformanceMode NOTIFY settingsChanged)
 
                     // ========== System Notifications ==========
                     // One line of text shown in the page's top-right corner for
@@ -262,6 +263,7 @@ namespace f1x
                     bool disableShutdown() const;
                     bool disableScreenOff() const;
                     bool debugMode() const;
+                    bool performanceMode() const;
 
                     // ========== System Notification Getters ==========
                     QString notificationText() const;
@@ -315,6 +317,7 @@ namespace f1x
                     Q_INVOKABLE void setDisableShutdown(bool value);
                     Q_INVOKABLE void setDisableScreenOff(bool value);
                     Q_INVOKABLE void setDebugMode(bool value);
+                    Q_INVOKABLE void setPerformanceMode(bool value);
                     Q_INVOKABLE void setVolume(int value);
 
                     // ========== System Notification Setters ==========
@@ -473,6 +476,7 @@ namespace f1x
                     bool disableShutdown_;
                     bool disableScreenOff_;
                     bool debugMode_;
+                    bool performanceMode_;
                     bool hotspotEnabled_;
                     bool bluetoothAutoPair_;
 

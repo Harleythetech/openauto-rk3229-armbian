@@ -131,6 +131,7 @@ namespace f1x
                     {
                         use24HourFormat_ = configuration_->use24HourFormat();
                         debugMode_ = configuration_->debugMode();
+                        performanceMode_ = configuration_->performanceMode();
                         notifyBluetoothConnections_ =
                             configuration_->notifyBluetoothConnections();
                         notifyBluetoothMedia_ = configuration_->notifyBluetoothMedia();
@@ -675,6 +676,11 @@ namespace f1x
                     return debugMode_;
                 }
 
+                bool UIBackend::performanceMode() const
+                {
+                    return performanceMode_;
+                }
+
                 // ========== System Notification Getters ==========
                 QString UIBackend::notificationText() const
                 {
@@ -1082,6 +1088,23 @@ namespace f1x
                     // Refresh the cached readings so a page opened right after
                     // the switch flips shows real values instead of "N/A".
                     updateSystemInfo();
+                    emit settingsChanged();
+                }
+
+                void UIBackend::setPerformanceMode(bool value)
+                {
+                    if (performanceMode_ == value)
+                        return;
+
+                    performanceMode_ = value;
+                    if (configuration_)
+                    {
+                        configuration_->performanceMode(value);
+                        configuration_->save();
+                    }
+
+                    // Theme.animationsEnabled binds to this property, so the
+                    // new durations apply to the next interaction immediately.
                     emit settingsChanged();
                 }
 

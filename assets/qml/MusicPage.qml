@@ -341,7 +341,15 @@ Item {
             source: Theme.imgPath + "File.png"
             fillMode: Image.PreserveAspectFit
             anchors.verticalCenter: parent.verticalCenter
+            scale: folderArea.pressed ? 0.9 : 1.0
+            Behavior on scale {
+                NumberAnimation {
+                    duration: Theme.animFast
+                    easing.type: Theme.animEasing
+                }
+            }
             MouseArea {
+                id: folderArea
                 anchors.fill: parent
                 anchors.margins: -20
                 onClicked: root.openFileBrowser()
@@ -361,7 +369,15 @@ Item {
             source: Theme.imgPath + "prev-hot.png"
             fillMode: Image.PreserveAspectFit
             anchors.verticalCenter: parent.verticalCenter
+            scale: prevArea.pressed ? 0.9 : 1.0
+            Behavior on scale {
+                NumberAnimation {
+                    duration: Theme.animFast
+                    easing.type: Theme.animEasing
+                }
+            }
             MouseArea {
+                id: prevArea
                 anchors.fill: parent
                 anchors.margins: -15
                 onClicked: {
@@ -396,7 +412,15 @@ Item {
             }
             fillMode: Image.PreserveAspectFit
             anchors.verticalCenter: parent.verticalCenter
+            scale: playArea.pressed ? 0.9 : 1.0
+            Behavior on scale {
+                NumberAnimation {
+                    duration: Theme.animFast
+                    easing.type: Theme.animEasing
+                }
+            }
             MouseArea {
+                id: playArea
                 anchors.fill: parent
                 anchors.margins: -15
                 onClicked: {
@@ -423,7 +447,15 @@ Item {
             source: Theme.imgPath + "next-hot.png"
             fillMode: Image.PreserveAspectFit
             anchors.verticalCenter: parent.verticalCenter
+            scale: nextArea.pressed ? 0.9 : 1.0
+            Behavior on scale {
+                NumberAnimation {
+                    duration: Theme.animFast
+                    easing.type: Theme.animEasing
+                }
+            }
             MouseArea {
+                id: nextArea
                 anchors.fill: parent
                 anchors.margins: -15
                 onClicked: {
@@ -455,7 +487,21 @@ Item {
             fillMode: Image.PreserveAspectFit
             anchors.verticalCenter: parent.verticalCenter
             opacity: root.bluetoothSource ? 0.3 : ((typeof audioPlayer !== "undefined" && audioPlayer.repeatMode > 0) ? 1.0 : 0.5)
+            scale: repeatArea.pressed ? 0.9 : 1.0
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: Theme.animNormal
+                    easing.type: Theme.animEasing
+                }
+            }
+            Behavior on scale {
+                NumberAnimation {
+                    duration: Theme.animFast
+                    easing.type: Theme.animEasing
+                }
+            }
             MouseArea {
+                id: repeatArea
                 anchors.fill: parent
                 anchors.margins: -20
                 enabled: !root.bluetoothSource

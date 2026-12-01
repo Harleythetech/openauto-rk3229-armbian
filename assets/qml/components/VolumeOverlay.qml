@@ -11,7 +11,16 @@ Rectangle {
     property int currentVolume: typeof backend !== "undefined" ? backend.volume : 80
     property bool showing: false
 
-    visible: showing
+    visible: opacity > 0
+    opacity: showing ? 1.0 : 0.0
+    // Fade instead of popping in and out. Performance Mode sets the duration
+    // to 0 ms, which restores the old instant behaviour.
+    Behavior on opacity {
+        NumberAnimation {
+            duration: Theme.animNormal
+            easing.type: Theme.animEasing
+        }
+    }
     // Width/height only — anchors are set by the parent (Main.qml) to avoid
     // double-anchoring conflicts which produce QML binding warnings.
     width: parent ? parent.width * 0.6 : 400
