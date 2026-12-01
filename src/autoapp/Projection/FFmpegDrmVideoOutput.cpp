@@ -1674,6 +1674,9 @@ namespace f1x
             return false;
           }
 
+          // Software fallback presented a frame too.
+          common::FrameCounter::instance().addVideoFrame();
+
           return true;
         }
 
