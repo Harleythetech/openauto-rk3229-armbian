@@ -137,6 +137,8 @@ namespace f1x
                     // Compact one-line summary for the top-right debug readout.
                     // Empty when debug mode is off so pages can simply append it.
                     Q_PROPERTY(QString debugInfo READ debugInfo NOTIFY systemInfoChanged)
+                    // Grouped rows for Settings -> Debug: {kind, label, value/text}.
+                    Q_PROPERTY(QVariantList diagnosticItems READ diagnosticItems NOTIFY systemInfoChanged)
                     Q_PROPERTY(int disconnectTimeout READ disconnectTimeout WRITE setDisconnectTimeout NOTIFY settingsChanged)
                     Q_PROPERTY(int shutdownTimeout READ shutdownTimeout WRITE setShutdownTimeout NOTIFY settingsChanged)
                     Q_PROPERTY(bool disableShutdown READ disableShutdown WRITE setDisableShutdown NOTIFY settingsChanged)
@@ -258,6 +260,7 @@ namespace f1x
                     QString cpuUsage() const;
                     QString uptime() const;
                     QString debugInfo() const;
+                    QVariantList diagnosticItems() const;
                     int disconnectTimeout() const;
                     int shutdownTimeout() const;
                     bool disableShutdown() const;
@@ -329,6 +332,9 @@ namespace f1x
                     Q_INVOKABLE void setNotifyQueueDuringAndroidAuto(bool value);
                     // Shows a sample line so the duration can be previewed.
                     Q_INVOKABLE void testNotification();
+                    // Rebuilds the Debug page snapshot (system, display, video,
+                    // audio, network, Bluetooth, storage, config).
+                    Q_INVOKABLE void refreshDiagnostics();
 
                     // ========== Action Methods ==========
                     Q_INVOKABLE void startAndroidAutoUSB();
@@ -418,6 +424,7 @@ namespace f1x
                 private slots:
                     void updateClock();
                     void updateSystemInfo();
+                    void buildDiagnosticItems();
                     void enumerateAudioDevices();
 
                     // Event hooks for the one-line notifications.
@@ -464,6 +471,12 @@ namespace f1x
                     QString cpuTemperature_;
                     QString cpuUsage_;
                     QString uptime_;
+
+                    // Snapshot for the Debug page. Rebuilt on demand, not on the
+                    // 5-second system timer, so the remote-navigation list and
+                    // scroll position stay stable while it is open.
+                    QVariantList diagnosticItems_;
+                    qint64 appStartSecs_ = 0;
 
                     // /proc/stat totals from the previous sample, used to derive
                     // the CPU load percentage between two readings.

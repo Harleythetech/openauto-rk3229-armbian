@@ -18,17 +18,33 @@
 
 #include <algorithm>
 #include <QDateTime>
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QProcess>
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QNetworkInterface>
+#include <QAbstractSocket>
+#include <QScreen>
+#include <QStorageInfo>
+#include <QSysInfo>
+#include <QThread>
 #include <QCursor>
 #include <sys/sysinfo.h>
 #include <f1x/openauto/autoapp/UI/UIBackend.hpp>
 #include <f1x/openauto/autoapp/Audio/SoftwareVolume.hpp>
 #include <f1x/openauto/autoapp/Bluetooth/BluetoothManager.hpp>
 #include <f1x/openauto/Common/Log.hpp>
+
+#ifdef USE_FFMPEG_DRM
+extern "C"
+{
+#include <libavcodec/avcodec.h>
+#include <libavutil/avutil.h>
+#include <libavutil/hwcontext.h>
+}
+#endif
 
 namespace f1x
 {
@@ -93,6 +109,111 @@ namespace f1x
                         }
                         return false;
                     }
+
+                    // Small helpers for the Debug page. All of these read the
+                    // same sysfs/procfs files a shell session would, so the
+                    // on-screen report matches what support sees over SSH.
+                    QString readSystemFile(const QString &path, int maxBytes = 8192)
+                    {
+                        QFile file(path);
+                        if (!file.open(QIODevice::ReadOnly))
+                            return QString();
+
+                        QByteArray data = file.read(maxBytes);
+                        // device-tree strings are NUL terminated.
+                        const int nul = data.indexOf('\0');
+                        if (nul >= 0)
+                            data.truncate(nul);
+                        return QString::fromUtf8(data).trimmed();
+                    }
+
+                    QString firstProcValue(const QString &path, const QString &key)
+                    {
+                        const QStringList lines = readSystemFile(path).split('\n');
+                        for (const QString &line : lines)
+                        {
+                            const int colon = line.indexOf(':');
+                            if (colon < 0)
+                                continue;
+                            if (line.left(colon).trimmed() == key)
+                                return line.mid(colon + 1).trimmed();
+                        }
+                        return QString();
+                    }
+
+                    QString formatBytes(quint64 bytes)
+                    {
+                        const double gb = bytes / 1024.0 / 1024.0 / 1024.0;
+                        if (gb >= 1.0)
+                            return QString::number(gb, 'f', 1) + " GB";
+                        const double mb = bytes / 1024.0 / 1024.0;
+                        return QString::number(mb, 'f', 0) + " MB";
+                    }
+
+                    QString formatDuration(quint64 seconds)
+                    {
+                        const quint64 days = seconds / 86400;
+                        const quint64 hours = (seconds % 86400) / 3600;
+                        const quint64 minutes = (seconds % 3600) / 60;
+                        if (days > 0)
+                            return QString("%1d %2h %3m").arg(days).arg(hours).arg(minutes);
+                        if (hours > 0)
+                            return QString("%1h %2m").arg(hours).arg(minutes);
+                        return QString("%1m").arg(minutes);
+                    }
+
+                    QString environmentValue(const char *name)
+                    {
+                        const QString value = qEnvironmentVariable(name);
+                        return value.isEmpty() ? QStringLiteral("unset") : value;
+                    }
+
+                    QString drmDriverName()
+                    {
+                        const QStringList lines =
+                            readSystemFile("/sys/class/drm/card0/device/uevent").split('\n');
+                        for (const QString &line : lines)
+                        {
+                            if (line.startsWith("DRIVER="))
+                                return line.mid(7);
+                        }
+                        return QStringLiteral("unknown");
+                    }
+
+                    QString driverForInterface(const QString &name)
+                    {
+                        QFileInfo link(QString("/sys/class/net/%1/device/driver").arg(name));
+                        const QString target = link.symLinkTarget();
+                        return target.isEmpty() ? QString() : QFileInfo(target).fileName();
+                    }
+
+                    void addDiagnosticHeader(QVariantList &items, const QString &text)
+                    {
+                        QVariantMap item;
+                        item["kind"] = "header";
+                        item["text"] = text;
+                        items.append(item);
+                    }
+
+                    void addDiagnosticRow(QVariantList &items, const QString &label,
+                                          const QString &value)
+                    {
+                        QVariantMap item;
+                        item["kind"] = "row";
+                        item["label"] = label;
+                        item["value"] = value.isEmpty() ? QStringLiteral("N/A") : value;
+                        items.append(item);
+                    }
+
+                    void addDiagnosticNote(QVariantList &items, const QString &label,
+                                           const QString &text)
+                    {
+                        QVariantMap item;
+                        item["kind"] = "note";
+                        item["label"] = label;
+                        item["text"] = text.isEmpty() ? QStringLiteral("N/A") : text;
+                        items.append(item);
+                    }
                 }
 
                 UIBackend::UIBackend(configuration::IConfiguration::Pointer configuration,
@@ -100,6 +221,8 @@ namespace f1x
                                      QObject *parent)
                     : QObject(parent), configuration_(std::move(configuration)), bluetoothManager_(bluetoothManager), clockTimer_(new QTimer(this)), systemInfoTimer_(new QTimer(this)), notificationTimer_(new QTimer(this)), currentTime_("00:00"), networkSSID_(""), networkConnectionType_("Not Connected"), wifiIP_(""), bluetoothConnected_(false), wifiConnected_(false), volume_(80), use24HourFormat_(false), timeWithSeconds_("00:00:00"), amPm_(""), freeMemory_("N/A"), usedMemory_("N/A"), cpuFrequency_("N/A"), cpuTemperature_("N/A"), cpuUsage_("N/A"), uptime_("N/A"), disconnectTimeout_(60), shutdownTimeout_(0), disableShutdown_(false), disableScreenOff_(false), debugMode_(false), hotspotEnabled_(false), bluetoothAutoPair_(false), trackTitle_(""), albumName_(""), artistName_(""), albumArtPath_(""), isPlaying_(false)
                 {
+                    appStartSecs_ = QDateTime::currentSecsSinceEpoch();
+
                     // Live Bluetooth state feeds the same bluetoothChanged
                     // signal the settings page uses for every other row.
                     if (bluetoothManager_ != nullptr)
@@ -219,6 +342,10 @@ namespace f1x
 
                     // Enumerate audio devices
                     enumerateAudioDevices();
+
+                    // Seed the Debug page snapshot so the first visit has data
+                    // even before refreshDiagnostics() is called from QML.
+                    buildDiagnosticItems();
                 }
 
                 UIBackend::~UIBackend()
@@ -649,6 +776,11 @@ namespace f1x
                         return QString();
                     return QString("CPU %1 %2  RAM %3")
                         .arg(cpuTemperature_, cpuUsage_, usedMemory_);
+                }
+
+                QVariantList UIBackend::diagnosticItems() const
+                {
+                    return diagnosticItems_;
                 }
 
                 int UIBackend::disconnectTimeout() const
@@ -1088,6 +1220,8 @@ namespace f1x
                     // Refresh the cached readings so a page opened right after
                     // the switch flips shows real values instead of "N/A".
                     updateSystemInfo();
+                    if (debugMode_)
+                        buildDiagnosticItems();
                     emit settingsChanged();
                 }
 
@@ -1860,6 +1994,298 @@ namespace f1x
                     emit systemInfoChanged();
                     if (networkChanged)
                         emit this->networkChanged();
+                }
+
+                void UIBackend::refreshDiagnostics()
+                {
+                    buildDiagnosticItems();
+                    emit systemInfoChanged();
+                }
+
+                // Builds the grouped snapshot shown in Settings -> Debug. This is
+                // deliberately a pull, not part of the 5-second timer: rebuilding
+                // the model would reset the Flickable and the remote focus list
+                // while someone is reading it.
+                void UIBackend::buildDiagnosticItems()
+                {
+                    QVariantList items;
+
+                    // ---------- Build ----------
+                    addDiagnosticHeader(items, "Build");
+                    addDiagnosticRow(items, "Version", versionString());
+                    addDiagnosticRow(items, "Build date", buildDate());
+                    addDiagnosticRow(items, "Qt runtime", QString::fromLatin1(qVersion()));
+                    addDiagnosticRow(items, "Qt headers", QString::fromLatin1(QT_VERSION_STR));
+                    addDiagnosticRow(items, "Compiler", QString::fromLatin1(__VERSION__));
+                    addDiagnosticRow(items, "Android Auto",
+                                     androidAutoActive_ ? "Projecting" : "Idle");
+                    addDiagnosticRow(items, "Performance mode",
+                                     performanceMode_ ? "on (animations off)" : "off");
+
+                    // ---------- System ----------
+                    addDiagnosticHeader(items, "System");
+
+                    QString board = readSystemFile("/proc/device-tree/model");
+                    if (board.isEmpty())
+                        board = QSysInfo::prettyProductName();
+                    addDiagnosticRow(items, "Board", board);
+                    addDiagnosticRow(items, "Kernel",
+                                     QSysInfo::kernelType() + " " + QSysInfo::kernelVersion());
+                    addDiagnosticRow(items, "Architecture", QSysInfo::currentCpuArchitecture());
+                    addDiagnosticRow(items, "Hostname", QSysInfo::machineHostName());
+
+                    QString cpuModel = firstProcValue("/proc/cpuinfo", "model name");
+                    if (cpuModel.isEmpty())
+                        cpuModel = firstProcValue("/proc/cpuinfo", "Hardware");
+                    if (cpuModel.isEmpty())
+                        cpuModel = firstProcValue("/proc/cpuinfo", "Processor");
+                    addDiagnosticRow(items, "CPU", cpuModel);
+                    addDiagnosticRow(items, "Cores", QString::number(QThread::idealThreadCount()));
+                    addDiagnosticRow(items, "Governor",
+                                     readSystemFile("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"));
+
+                    struct sysinfo memInfo;
+                    if (sysinfo(&memInfo) == 0)
+                    {
+                        const quint64 unit = memInfo.mem_unit ? memInfo.mem_unit : 1;
+                        addDiagnosticRow(items, "RAM total",
+                                         formatBytes(static_cast<quint64>(memInfo.totalram) * unit));
+                    }
+
+                    addDiagnosticRow(items, "Load average",
+                                     readSystemFile("/proc/loadavg").section(' ', 0, 2));
+
+                    const qint64 appSeconds = QDateTime::currentSecsSinceEpoch() - appStartSecs_;
+                    addDiagnosticRow(items, "App uptime",
+                                     formatDuration(appSeconds > 0 ? appSeconds : 0));
+
+                    addDiagnosticNote(items, "Kernel cmdline", readSystemFile("/proc/cmdline"));
+
+                    QString overlays;
+                    const QStringList armbianEnv =
+                        readSystemFile("/boot/armbianEnv.txt").split('\n');
+                    for (const QString &line : armbianEnv)
+                    {
+                        if (line.startsWith("overlays=") || line.startsWith("user_overlays="))
+                            overlays += (overlays.isEmpty() ? "" : "\n") + line;
+                    }
+                    addDiagnosticNote(items, "Armbian overlays",
+                                      overlays.isEmpty() ? "not found" : overlays);
+
+                    // ---------- Display / GPU ----------
+                    addDiagnosticHeader(items, "Display / GPU");
+                    if (QScreen *screen = QGuiApplication::primaryScreen())
+                    {
+                        addDiagnosticRow(items, "Resolution",
+                                         QString("%1x%2")
+                                             .arg(screen->geometry().width())
+                                             .arg(screen->geometry().height()));
+                        addDiagnosticRow(items, "Refresh rate",
+                                         QString::number(screen->refreshRate(), 'f', 1) + " Hz");
+                        addDiagnosticRow(items, "Pixel ratio",
+                                         QString::number(screen->devicePixelRatio(), 'f', 2));
+                        addDiagnosticRow(items, "Physical size",
+                                         QString("%1 x %2 mm")
+                                             .arg(screen->physicalSize().width(), 0, 'f', 0)
+                                             .arg(screen->physicalSize().height(), 0, 'f', 0));
+                        addDiagnosticRow(items, "Connector", screen->name());
+                    }
+
+                    addDiagnosticRow(items, "Qt platform", environmentValue("QT_QPA_PLATFORM"));
+                    addDiagnosticRow(items, "EGLFS integration",
+                                     environmentValue("QT_QPA_EGLFS_INTEGRATION"));
+                    addDiagnosticRow(items, "KMS atomic",
+                                     environmentValue("QT_QPA_EGLFS_KMS_ATOMIC"));
+                    addDiagnosticRow(items, "KMS config",
+                                     environmentValue("QT_QPA_EGLFS_KMS_CONFIG"));
+                    addDiagnosticRow(items, "DRM driver", drmDriverName());
+
+                    const QString drmVendor =
+                        readSystemFile("/sys/class/drm/card0/device/vendor");
+                    const QString drmDevice =
+                        readSystemFile("/sys/class/drm/card0/device/device");
+                    addDiagnosticRow(items, "DRM ID",
+                                     (drmVendor.isEmpty() && drmDevice.isEmpty())
+                                         ? QString()
+                                         : drmVendor + ":" + drmDevice);
+
+                    QStringList drmNodes;
+                    const QStringList drmEntries = QDir("/dev/dri").entryList(
+                        QDir::AllEntries | QDir::System | QDir::NoDotAndDotDot);
+                    for (const QString &entry : drmEntries)
+                        drmNodes << entry;
+                    addDiagnosticNote(items, "DRM nodes", drmNodes.join(", "));
+                    addDiagnosticRow(items, "Render node",
+                                     QFileInfo::exists("/dev/dri/renderD128") ? "present"
+                                                                              : "missing");
+                    addDiagnosticRow(items, "Video config",
+                                     videoResolution() + " @ " +
+                                         QString::number(videoFPS()) + " fps");
+
+                    // ---------- Video ----------
+#ifdef USE_FFMPEG_DRM
+                    addDiagnosticHeader(items, "Video");
+                    addDiagnosticRow(items, "FFmpeg", QString::fromLatin1(av_version_info()));
+                    addDiagnosticRow(items, "h264_v4l2request",
+                                     avcodec_find_decoder_by_name("h264_v4l2request") != nullptr
+                                         ? "available"
+                                         : "missing");
+
+                    QStringList hwDevices;
+                    AVHWDeviceType type = AV_HWDEVICE_TYPE_NONE;
+                    while ((type = av_hwdevice_iterate_types(type)) != AV_HWDEVICE_TYPE_NONE)
+                    {
+                        const char *name = av_hwdevice_get_type_name(type);
+                        if (name != nullptr)
+                            hwDevices << QString::fromLatin1(name);
+                    }
+                    addDiagnosticNote(items, "FFmpeg hw devices", hwDevices.join(", "));
+#else
+                    addDiagnosticHeader(items, "Video");
+                    addDiagnosticRow(items, "FFmpeg DRM", "not built in");
+#endif
+
+                    // ---------- Audio ----------
+                    addDiagnosticHeader(items, "Audio");
+                    addDiagnosticRow(items, "Output", audioOutputDevice());
+                    addDiagnosticRow(items, "Input", audioInputDevice());
+                    addDiagnosticRow(items, "Volume", QString::number(volume_) + "%");
+                    addDiagnosticNote(items, "ALSA cards", readSystemFile("/proc/asound/cards"));
+
+                    // ---------- Network ----------
+                    addDiagnosticHeader(items, "Network");
+                    addDiagnosticRow(items, "Connection", networkConnectionType_);
+                    addDiagnosticRow(items, "SSID", networkSSID_);
+                    addDiagnosticRow(items, "IPv4", wifiIP_);
+                    addDiagnosticRow(items, "Hotspot", hotspotEnabled_ ? "on" : "off");
+
+                    QStringList interfaces;
+                    const auto allInterfaces = QNetworkInterface::allInterfaces();
+                    for (const QNetworkInterface &iface : allInterfaces)
+                    {
+                        if (iface.flags().testFlag(QNetworkInterface::IsLoopBack))
+                            continue;
+
+                        QString address;
+                        const auto entries = iface.addressEntries();
+                        for (const QNetworkAddressEntry &entry : entries)
+                        {
+                            if (entry.ip().protocol() == QAbstractSocket::IPv4Protocol &&
+                                !entry.ip().isLoopback())
+                            {
+                                address = entry.ip().toString() + "/" +
+                                          QString::number(entry.prefixLength());
+                                break;
+                            }
+                        }
+                        if (address.isEmpty())
+                            continue;
+
+                        interfaces << QString("%1  %2  %3  %4")
+                                          .arg(iface.name())
+                                          .arg(address)
+                                          .arg(iface.flags().testFlag(QNetworkInterface::IsUp)
+                                                   ? "up"
+                                                   : "down")
+                                          .arg(iface.hardwareAddress());
+                    }
+                    addDiagnosticNote(items, "Interfaces", interfaces.join("\n"));
+
+                    const QString wifiDriver = driverForInterface("wlan0");
+                    addDiagnosticRow(items, "WiFi driver",
+                                     wifiDriver.isEmpty() ? "not present" : wifiDriver);
+                    const QString ethDriver = driverForInterface("eth0");
+                    addDiagnosticRow(items, "Ethernet driver",
+                                     ethDriver.isEmpty() ? "not present" : ethDriver);
+
+                    // ---------- Bluetooth ----------
+                    addDiagnosticHeader(items, "Bluetooth");
+                    addDiagnosticRow(items, "Adapter", bluetoothAdapter());
+                    addDiagnosticRow(items, "Address", bluetoothAddress());
+                    addDiagnosticRow(items, "Powered", bluetoothPowered() ? "yes" : "no");
+                    addDiagnosticRow(items, "Connected", bluetoothConnected_ ? "yes" : "no");
+                    addDiagnosticRow(items, "Discoverable",
+                                     bluetoothDiscoverable() ? "yes" : "no");
+                    addDiagnosticRow(items, "Pairable", bluetoothPairable() ? "yes" : "no");
+                    addDiagnosticRow(items, "Scanning", bluetoothScanning() ? "yes" : "no");
+                    addDiagnosticRow(items, "Paired devices",
+                                     QString::number(bluetoothPairedDevices().size()));
+                    addDiagnosticRow(items, "Status", bluetoothStatusMessage());
+
+                    // ---------- Storage ----------
+                    addDiagnosticHeader(items, "Storage");
+                    const QStorageInfo root("/");
+                    if (root.isValid())
+                    {
+                        addDiagnosticRow(
+                            items, "Root used",
+                            formatBytes(static_cast<quint64>(
+                                qMax<qint64>(0, root.bytesTotal() - root.bytesAvailable()))) +
+                                " / " + formatBytes(static_cast<quint64>(root.bytesTotal())));
+                        addDiagnosticRow(items, "Root free",
+                                         formatBytes(static_cast<quint64>(root.bytesAvailable())));
+                    }
+
+                    QStringList usbMounts;
+                    const auto volumes = QStorageInfo::mountedVolumes();
+                    for (const QStorageInfo &volume : volumes)
+                    {
+                        if (!volume.isValid() || !volume.isReady())
+                            continue;
+                        const QString path = volume.rootPath();
+                        if (!path.startsWith("/media") && !path.startsWith("/run/media"))
+                            continue;
+                        usbMounts << QString("%1  %2 free of %3")
+                                         .arg(path)
+                                         .arg(formatBytes(static_cast<quint64>(
+                                             volume.bytesAvailable())))
+                                         .arg(formatBytes(static_cast<quint64>(
+                                             volume.bytesTotal())));
+                    }
+                    addDiagnosticRow(items, "USB volumes", QString::number(usbMounts.size()));
+                    if (!usbMounts.isEmpty())
+                        addDiagnosticNote(items, "USB mounts", usbMounts.join("\n"));
+
+                    // ---------- Hardware ----------
+                    addDiagnosticHeader(items, "Hardware");
+                    addDiagnosticRow(items, "IR receiver",
+                                     QFileInfo::exists("/dev/lirc0") ? "present (/dev/lirc0)"
+                                                                    : "missing");
+                    QString irName;
+                    const QStringList rcUevent =
+                        readSystemFile("/sys/class/rc/rc0/uevent").split('\n');
+                    for (const QString &line : rcUevent)
+                    {
+                        if (line.startsWith("NAME="))
+                        {
+                            irName = line.mid(5);
+                            break;
+                        }
+                    }
+                    addDiagnosticRow(items, "IR device", irName);
+                    addDiagnosticRow(items, "Thermal sensor",
+                                     QFileInfo::exists("/sys/class/thermal/thermal_zone0/temp")
+                                         ? "present"
+                                         : "missing");
+
+                    // ---------- Configuration ----------
+                    addDiagnosticHeader(items, "Configuration");
+                    const QFileInfo configFile("openauto.ini");
+                    addDiagnosticRow(items, "Config file", configFile.absoluteFilePath());
+                    addDiagnosticRow(items, "Config exists", configFile.exists() ? "yes" : "no");
+                    if (configFile.exists())
+                    {
+                        addDiagnosticRow(items, "Config modified",
+                                         configFile.lastModified().toString(
+                                             "yyyy-MM-dd HH:mm:ss"));
+                    }
+                    const QFileInfo logConfig("openauto-logs.ini");
+                    addDiagnosticRow(items, "Log config",
+                                     logConfig.exists() ? logConfig.absoluteFilePath()
+                                                        : "not present");
+                    addDiagnosticRow(items, "Service log", "journalctl -u openauto-app");
+
+                    diagnosticItems_ = items;
                 }
 
                 void UIBackend::enumerateAudioDevices()

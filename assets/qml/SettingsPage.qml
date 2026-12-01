@@ -2028,83 +2028,102 @@ Item {
 
     // ========== DEBUG ==========
     // Only reachable while Debug Mode is enabled (see categories above).
+    // Everything here is a pull snapshot: refreshDiagnostics() reads sysfs,
+    // procfs, Qt and the live managers once, and the model stays still while
+    // the user scrolls through it.
     Component {
         id: debugContent
         Column {
             spacing: Theme.spacingSmall
             width: parent.width
 
-            SettingRow {
-                label: "CPU Temperature"
-                value: typeof backend !== "undefined" ? backend.cpuTemperature : "N/A"
+            // Pull a fresh snapshot when the category opens; the values are
+            // deliberately not rebuilt by the 5-second system timer.
+            Component.onCompleted: {
+                if (typeof backend !== "undefined")
+                    backend.refreshDiagnostics();
             }
-            SettingRow {
-                label: "CPU Usage"
-                value: typeof backend !== "undefined" ? backend.cpuUsage : "N/A"
+
+            Text {
+                width: parent.width
+                wrapMode: Text.WordWrap
+                text: "Diagnostic snapshot for this device. Press Refresh after changing hardware, storage or network."
+                font.pixelSize: Theme.fontSizeXSmall
+                font.family: Theme.fontFamily
+                color: Theme.textSecondary
             }
-            SettingRow {
-                label: "CPU Frequency"
-                value: typeof backend !== "undefined" ? backend.cpuFrequency : "N/A"
-            }
-            SettingRow {
-                label: "RAM Used"
-                value: typeof backend !== "undefined" ? backend.usedMemory : "N/A"
-            }
-            SettingRow {
-                label: "RAM Free"
-                value: typeof backend !== "undefined" ? backend.freeMemory : "N/A"
-            }
-            SettingRow {
-                label: "Uptime"
-                value: typeof backend !== "undefined" ? backend.uptime : "N/A"
+
+            SettingButton {
+                label: "Refresh"
+                onClicked: {
+                    if (typeof backend !== "undefined")
+                        backend.refreshDiagnostics();
+                }
             }
 
             Item {
                 width: 1
-                height: Theme.spacing
+                height: Theme.spacingSmall
             }
 
-            Text {
-                text: "Network"
-                font.pixelSize: Theme.fontSizeSmall
-                font.family: Theme.fontFamily
-                color: Theme.textSecondary
-            }
-            SettingRow {
-                label: "Connection"
-                value: typeof backend !== "undefined" ? backend.networkConnectionType : "Not Connected"
-            }
-            SettingRow {
-                label: "SSID"
-                value: typeof backend !== "undefined" && backend.networkSSID !== "" ? backend.networkSSID : "None"
-            }
-            SettingRow {
-                label: "IP Address"
-                value: typeof backend !== "undefined" ? backend.wifiIP : "N/A"
-            }
+            Repeater {
+                model: typeof backend !== "undefined" ? backend.diagnosticItems : []
 
-            Item {
-                width: 1
-                height: Theme.spacing
-            }
+                delegate: Column {
+                    width: parent.width
+                    spacing: 0
 
-            Text {
-                text: "Build"
-                font.pixelSize: Theme.fontSizeSmall
-                font.family: Theme.fontFamily
-                color: Theme.textSecondary
-            }
-            SettingRow {
-                label: "Version"
-                value: typeof backend !== "undefined" ? backend.versionString : "N/A"
-            }
-            SettingRow {
-                label: "Build Date"
-                value: typeof backend !== "undefined" ? backend.buildDate : "N/A"
-            }
-            SettingRow {
-                label: "Qt"
-                value: typeof backend !== "undefined" ? backend.qtVersion : "N/A"
+                    // Section heading.
+                    Text {
+                        visible: modelData.kind === "header"
+                        width: parent.width
+                        topPadding: index === 0 ? 0 : Theme.spacing
+                        bottomPadding: Theme.spacingSmall
+                        text: modelData.text || ""
+                        font.pixelSize: Theme.fontSizeSmall
+                        font.family: Theme.fontFamily
+                        font.bold: true
+                        color: Theme.primaryColor
+                    }
+
+                    // Label / value pair.
+                    SettingRow {
+                        visible: modelData.kind === "row"
+                        label: modelData.label || ""
+                        value: modelData.value || "N/A"
+                    }
+
+                    // Multi-line block for lists, paths and cmdline output.
+                    Rectangle {
+                        visible: modelData.kind === "note"
+                        width: parent.width
+                        height: noteLabel.height + noteValue.height + Theme.spacingSmall * 2
+                        radius: Theme.cardRadius
+                        color: Qt.rgba(1, 1, 1, 0.04)
+
+                        Text {
+                            id: noteLabel
+                            x: Theme.spacingSmall
+                            y: Theme.spacingSmall
+                            text: modelData.label || ""
+                            font.pixelSize: Theme.fontSizeXSmall
+                            font.family: Theme.fontFamily
+                            color: Theme.textSecondary
+                        }
+
+                        Text {
+                            id: noteValue
+                            x: Theme.spacingSmall
+                            y: noteLabel.height + Theme.spacingSmall
+                            width: parent.width - Theme.spacingSmall * 2
+                            text: modelData.text || "N/A"
+                            wrapMode: Text.WrapAnywhere
+                            font.pixelSize: Theme.fontSizeXSmall
+                            font.family: Theme.fontFamily
+                            color: Theme.textPrimary
+                        }
+                    }
+                }
             }
         }
     }
