@@ -21,6 +21,7 @@
 #include <QQmlContext>
 #include <QScreen>
 #include <QQuickStyle>
+#include <QQuickWindow>
 #include <QCursor>
 #include <aasdk/TCP/TCPWrapper.hpp>
 #include <aasdk/USB/AccessoryModeQueryChain.hpp>
@@ -32,6 +33,7 @@
 #include <f1x/openauto/Common/Log.hpp>
 #include <f1x/openauto/autoapp/App.hpp>
 #include <f1x/openauto/autoapp/Bluetooth/BluetoothManager.hpp>
+#include <f1x/openauto/autoapp/Common/FrameCounter.hpp>
 #include <f1x/openauto/autoapp/Configuration/Configuration.hpp>
 #include <f1x/openauto/autoapp/Configuration/IConfiguration.hpp>
 #include <f1x/openauto/autoapp/Configuration/RecentAddressesList.hpp>
@@ -253,6 +255,21 @@ int main(int argc, char *argv[])
     } }, Qt::QueuedConnection);
 
   engine.load(url);
+
+  // Live UI frame counter: eglfs emits frameSwapped once per presented frame.
+  // It arrives on the render thread, so use a direct connection and only touch
+  // the relaxed atomic counter there.
+  for (QObject *rootObject : engine.rootObjects())
+  {
+    if (auto *window = qobject_cast<QQuickWindow *>(rootObject))
+    {
+      QObject::connect(
+          window, &QQuickWindow::frameSwapped, window, []()
+          { autoapp::common::FrameCounter::instance().addUiFrame(); },
+          Qt::DirectConnection);
+      break;
+    }
+  }
 
   OPENAUTO_LOG(info) << "[AutoApp] QML UI loaded successfully.";
 

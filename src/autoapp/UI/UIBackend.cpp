@@ -33,6 +33,7 @@
 #include <QCursor>
 #include <sys/sysinfo.h>
 #include <f1x/openauto/autoapp/UI/UIBackend.hpp>
+#include <f1x/openauto/autoapp/Common/FrameCounter.hpp>
 #include <f1x/openauto/autoapp/Audio/SoftwareVolume.hpp>
 #include <f1x/openauto/autoapp/Bluetooth/BluetoothManager.hpp>
 #include <f1x/openauto/Common/Log.hpp>
@@ -219,7 +220,7 @@ namespace f1x
                 UIBackend::UIBackend(configuration::IConfiguration::Pointer configuration,
                                      bluetooth::BluetoothManager *bluetoothManager,
                                      QObject *parent)
-                    : QObject(parent), configuration_(std::move(configuration)), bluetoothManager_(bluetoothManager), clockTimer_(new QTimer(this)), systemInfoTimer_(new QTimer(this)), notificationTimer_(new QTimer(this)), currentTime_("00:00"), networkSSID_(""), networkConnectionType_("Not Connected"), wifiIP_(""), bluetoothConnected_(false), wifiConnected_(false), volume_(80), use24HourFormat_(false), timeWithSeconds_("00:00:00"), amPm_(""), freeMemory_("N/A"), usedMemory_("N/A"), cpuFrequency_("N/A"), cpuTemperature_("N/A"), cpuUsage_("N/A"), uptime_("N/A"), disconnectTimeout_(60), shutdownTimeout_(0), disableShutdown_(false), disableScreenOff_(false), debugMode_(false), hotspotEnabled_(false), bluetoothAutoPair_(false), trackTitle_(""), albumName_(""), artistName_(""), albumArtPath_(""), isPlaying_(false)
+                    : QObject(parent), configuration_(std::move(configuration)), bluetoothManager_(bluetoothManager), clockTimer_(new QTimer(this)), systemInfoTimer_(new QTimer(this)), fpsTimer_(new QTimer(this)), notificationTimer_(new QTimer(this)), currentTime_("00:00"), networkSSID_(""), networkConnectionType_("Not Connected"), wifiIP_(""), bluetoothConnected_(false), wifiConnected_(false), volume_(80), use24HourFormat_(false), timeWithSeconds_("00:00:00"), amPm_(""), freeMemory_("N/A"), usedMemory_("N/A"), cpuFrequency_("N/A"), cpuTemperature_("N/A"), cpuUsage_("N/A"), uptime_("N/A"), disconnectTimeout_(60), shutdownTimeout_(0), disableShutdown_(false), disableScreenOff_(false), debugMode_(false), hotspotEnabled_(false), bluetoothAutoPair_(false), trackTitle_(""), albumName_(""), artistName_(""), albumArtPath_(""), isPlaying_(false)
                 {
                     appStartSecs_ = QDateTime::currentSecsSinceEpoch();
 
@@ -311,6 +312,14 @@ namespace f1x
                     systemInfoTimer_->start(5000);
                     updateSystemInfo();
 
+                    // Sample the shared frame counters every second for the
+                    // live UI / Android Auto FPS readout.
+                    prevUiFrames_ = common::FrameCounter::instance().uiFrames();
+                    prevVideoFrames_ = common::FrameCounter::instance().videoFrames();
+                    prevFpsSampleMs_ = QDateTime::currentMSecsSinceEpoch();
+                    connect(fpsTimer_, &QTimer::timeout, this, &UIBackend::updateFps);
+                    fpsTimer_->start(1000);
+
                     // Load crankshaft environment values if available
                     if (configuration_)
                     {
@@ -352,6 +361,7 @@ namespace f1x
                 {
                     clockTimer_->stop();
                     systemInfoTimer_->stop();
+                    fpsTimer_->stop();
                     notificationTimer_->stop();
                 }
 
@@ -774,8 +784,20 @@ namespace f1x
                 {
                     if (!debugMode_)
                         return QString();
-                    return QString("CPU %1 %2  RAM %3")
-                        .arg(cpuTemperature_, cpuUsage_, usedMemory_);
+                    return QString("CPU %1 %2  RAM %3  UI %4fps  AA %5fps")
+                        .arg(cpuTemperature_, cpuUsage_, usedMemory_)
+                        .arg(uiFps_)
+                        .arg(aaFps_);
+                }
+
+                int UIBackend::uiFps() const
+                {
+                    return uiFps_;
+                }
+
+                int UIBackend::aaFps() const
+                {
+                    return aaFps_;
                 }
 
                 QVariantList UIBackend::diagnosticItems() const
@@ -1221,7 +1243,10 @@ namespace f1x
                     // the switch flips shows real values instead of "N/A".
                     updateSystemInfo();
                     if (debugMode_)
+                    {
                         buildDiagnosticItems();
+                        emit diagnosticItemsChanged();
+                    }
                     emit settingsChanged();
                 }
 
@@ -1992,13 +2017,47 @@ namespace f1x
                     }
 
                     emit systemInfoChanged();
+                    // debugInfo aggregates the readings above, but it has its
+                    // own notify signal so the live FPS timer can refresh the
+                    // header without resetting the diagnostics model.
+                    emit debugInfoChanged();
                     if (networkChanged)
                         emit this->networkChanged();
+                }
+
+                void UIBackend::updateFps()
+                {
+                    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+                    const quint64 uiFrames = common::FrameCounter::instance().uiFrames();
+                    const quint64 videoFrames = common::FrameCounter::instance().videoFrames();
+
+                    const qint64 elapsedMs = now - prevFpsSampleMs_;
+                    if (prevFpsSampleMs_ > 0 && elapsedMs > 0)
+                    {
+                        const double seconds = static_cast<double>(elapsedMs) / 1000.0;
+                        const int uiFps = qRound(static_cast<double>(uiFrames - prevUiFrames_) / seconds);
+                        const int aaFps = qRound(static_cast<double>(videoFrames - prevVideoFrames_) / seconds);
+
+                        if (uiFps != uiFps_ || aaFps != aaFps_)
+                        {
+                            uiFps_ = uiFps;
+                            aaFps_ = aaFps;
+                            emit fpsChanged();
+                            emit debugInfoChanged();
+                        }
+                    }
+
+                    prevFpsSampleMs_ = now;
+                    prevUiFrames_ = uiFrames;
+                    prevVideoFrames_ = videoFrames;
                 }
 
                 void UIBackend::refreshDiagnostics()
                 {
                     buildDiagnosticItems();
+                    // Own signal: the 5-second system tick must not reset the
+                    // Repeater and throw away the user's scroll position.
+                    emit diagnosticItemsChanged();
                     emit systemInfoChanged();
                 }
 

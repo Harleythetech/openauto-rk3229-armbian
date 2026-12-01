@@ -2071,6 +2071,51 @@ Item {
                 height: Theme.spacingSmall
             }
 
+            // Live counters. They are outside the snapshot model on purpose:
+            // updating two labels must not reset the Flickable or the remote
+            // focus list every second.
+            Item {
+                id: liveFpsItem
+                width: parent.width
+                height: liveFpsBody.height
+                property bool remoteFocus: false
+
+                function remoteActivate() {}
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: Theme.cardRadius
+                    color: liveFpsItem.remoteFocus ? Qt.rgba(1, 1, 1, 0.06) : "transparent"
+                    border.width: liveFpsItem.remoteFocus ? 2 : 0
+                    border.color: Theme.primaryColor
+                }
+
+                Column {
+                    id: liveFpsBody
+                    width: parent.width
+                    spacing: 0
+
+                    Text {
+                        width: parent.width
+                        bottomPadding: Theme.spacingSmall
+                        text: "Live"
+                        font.pixelSize: Theme.fontSizeSmall
+                        font.family: Theme.fontFamily
+                        font.bold: true
+                        color: Theme.primaryColor
+                    }
+
+                    SettingRow {
+                        label: "UI FPS"
+                        value: (typeof backend !== "undefined" ? backend.uiFps : 0) + " fps"
+                    }
+                    SettingRow {
+                        label: "AA FPS"
+                        value: (typeof backend !== "undefined" ? backend.aaFps : 0) + " fps"
+                    }
+                }
+            }
+
             Repeater {
                 model: typeof backend !== "undefined" ? backend.diagnosticItems : []
 

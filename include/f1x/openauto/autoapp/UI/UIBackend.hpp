@@ -136,9 +136,12 @@ namespace f1x
                     Q_PROPERTY(QString uptime READ uptime NOTIFY systemInfoChanged)
                     // Compact one-line summary for the top-right debug readout.
                     // Empty when debug mode is off so pages can simply append it.
-                    Q_PROPERTY(QString debugInfo READ debugInfo NOTIFY systemInfoChanged)
+                    Q_PROPERTY(QString debugInfo READ debugInfo NOTIFY debugInfoChanged)
+                    // Live frame rates: Qt UI swaps and presented AA video frames.
+                    Q_PROPERTY(int uiFps READ uiFps NOTIFY fpsChanged)
+                    Q_PROPERTY(int aaFps READ aaFps NOTIFY fpsChanged)
                     // Grouped rows for Settings -> Debug: {kind, label, value/text}.
-                    Q_PROPERTY(QVariantList diagnosticItems READ diagnosticItems NOTIFY systemInfoChanged)
+                    Q_PROPERTY(QVariantList diagnosticItems READ diagnosticItems NOTIFY diagnosticItemsChanged)
                     Q_PROPERTY(int disconnectTimeout READ disconnectTimeout WRITE setDisconnectTimeout NOTIFY settingsChanged)
                     Q_PROPERTY(int shutdownTimeout READ shutdownTimeout WRITE setShutdownTimeout NOTIFY settingsChanged)
                     Q_PROPERTY(bool disableShutdown READ disableShutdown WRITE setDisableShutdown NOTIFY settingsChanged)
@@ -260,6 +263,8 @@ namespace f1x
                     QString cpuUsage() const;
                     QString uptime() const;
                     QString debugInfo() const;
+                    int uiFps() const;
+                    int aaFps() const;
                     QVariantList diagnosticItems() const;
                     int disconnectTimeout() const;
                     int shutdownTimeout() const;
@@ -396,6 +401,9 @@ namespace f1x
                     void volumeChanged();
                     void settingsChanged();
                     void systemInfoChanged();
+                    void debugInfoChanged();
+                    void fpsChanged();
+                    void diagnosticItemsChanged();
                     void audioDevicesChanged();
                     void musicChanged();
                     void notificationChanged();
@@ -424,6 +432,7 @@ namespace f1x
                 private slots:
                     void updateClock();
                     void updateSystemInfo();
+                    void updateFps();
                     void buildDiagnosticItems();
                     void enumerateAudioDevices();
 
@@ -443,6 +452,7 @@ namespace f1x
                     bluetooth::BluetoothManager *bluetoothManager_;
                     QTimer *clockTimer_;
                     QTimer *systemInfoTimer_;
+                    QTimer *fpsTimer_;
                     QTimer *notificationTimer_;
 
                     // Cached values
@@ -471,6 +481,13 @@ namespace f1x
                     QString cpuTemperature_;
                     QString cpuUsage_;
                     QString uptime_;
+
+                    // Live frame rates sampled once a second from FrameCounter.
+                    int uiFps_ = 0;
+                    int aaFps_ = 0;
+                    quint64 prevUiFrames_ = 0;
+                    quint64 prevVideoFrames_ = 0;
+                    qint64 prevFpsSampleMs_ = 0;
 
                     // Snapshot for the Debug page. Rebuilt on demand, not on the
                     // 5-second system timer, so the remote-navigation list and

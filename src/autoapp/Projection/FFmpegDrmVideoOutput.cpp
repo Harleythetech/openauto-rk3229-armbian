@@ -92,6 +92,7 @@ extern "C"
 // OpenAuto includes
 #include <aasdk/Common/Data.hpp>
 #include <f1x/openauto/Common/Log.hpp>
+#include <f1x/openauto/autoapp/Common/FrameCounter.hpp>
 #include <f1x/openauto/autoapp/Projection/FFmpegDrmVideoOutput.hpp>
 
 // ============================================================================
@@ -1437,6 +1438,9 @@ namespace f1x
               closeGemHandles(drmFd_, objectHandles, nbObjects);
               return false;
             }
+
+            // The plane now scans out this frame: one presented AA frame.
+            common::FrameCounter::instance().addVideoFrame();
 
             // ================================================================
             // BUFFER LIFECYCLE MANAGEMENT
