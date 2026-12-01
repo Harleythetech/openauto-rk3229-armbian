@@ -2056,8 +2056,13 @@ Item {
             SettingButton {
                 label: "Refresh"
                 onClicked: {
-                    if (typeof backend !== "undefined")
+                    if (typeof backend !== "undefined") {
                         backend.refreshDiagnostics();
+                        // The model resets when the snapshot is replaced, so
+                        // rebuild the remote-navigation list from the new
+                        // delegates instead of keeping stale references.
+                        root.refreshNavItems();
+                    }
                 }
             }
 
@@ -2069,58 +2074,83 @@ Item {
             Repeater {
                 model: typeof backend !== "undefined" ? backend.diagnosticItems : []
 
-                delegate: Column {
+                // A new snapshot replaces the delegates; recollect them so the
+                // IR focus list never points at destroyed items.
+                onCountChanged: root.refreshNavItems()
+
+                // Each entry is a remote-navigation stop so a long snapshot can
+                // be scrolled with the IR remote. Entries are read-only, so
+                // activating one deliberately does nothing.
+                delegate: Item {
+                    id: diagItem
                     width: parent.width
-                    spacing: 0
+                    height: diagBody.height
+                    property bool remoteFocus: false
 
-                    // Section heading.
-                    Text {
-                        visible: modelData.kind === "header"
-                        width: parent.width
-                        topPadding: index === 0 ? 0 : Theme.spacing
-                        bottomPadding: Theme.spacingSmall
-                        text: modelData.text || ""
-                        font.pixelSize: Theme.fontSizeSmall
-                        font.family: Theme.fontFamily
-                        font.bold: true
-                        color: Theme.primaryColor
-                    }
+                    function remoteActivate() {}
 
-                    // Label / value pair.
-                    SettingRow {
-                        visible: modelData.kind === "row"
-                        label: modelData.label || ""
-                        value: modelData.value || "N/A"
-                    }
-
-                    // Multi-line block for lists, paths and cmdline output.
                     Rectangle {
-                        visible: modelData.kind === "note"
-                        width: parent.width
-                        height: noteLabel.height + noteValue.height + Theme.spacingSmall * 2
+                        anchors.fill: parent
                         radius: Theme.cardRadius
-                        color: Qt.rgba(1, 1, 1, 0.04)
+                        color: diagItem.remoteFocus ? Qt.rgba(1, 1, 1, 0.06) : "transparent"
+                        border.width: diagItem.remoteFocus ? 2 : 0
+                        border.color: Theme.primaryColor
+                    }
 
+                    Column {
+                        id: diagBody
+                        width: parent.width
+                        spacing: 0
+
+                        // Section heading.
                         Text {
-                            id: noteLabel
-                            x: Theme.spacingSmall
-                            y: Theme.spacingSmall
-                            text: modelData.label || ""
-                            font.pixelSize: Theme.fontSizeXSmall
+                            visible: modelData.kind === "header"
+                            width: parent.width
+                            topPadding: index === 0 ? 0 : Theme.spacing
+                            bottomPadding: Theme.spacingSmall
+                            text: modelData.text || ""
+                            font.pixelSize: Theme.fontSizeSmall
                             font.family: Theme.fontFamily
-                            color: Theme.textSecondary
+                            font.bold: true
+                            color: Theme.primaryColor
                         }
 
-                        Text {
-                            id: noteValue
-                            x: Theme.spacingSmall
-                            y: noteLabel.height + Theme.spacingSmall
-                            width: parent.width - Theme.spacingSmall * 2
-                            text: modelData.text || "N/A"
-                            wrapMode: Text.WrapAnywhere
-                            font.pixelSize: Theme.fontSizeXSmall
-                            font.family: Theme.fontFamily
-                            color: Theme.textPrimary
+                        // Label / value pair.
+                        SettingRow {
+                            visible: modelData.kind === "row"
+                            label: modelData.label || ""
+                            value: modelData.value || "N/A"
+                        }
+
+                        // Multi-line block for lists, paths and cmdline output.
+                        Rectangle {
+                            visible: modelData.kind === "note"
+                            width: parent.width
+                            height: noteLabel.height + noteValue.height + Theme.spacingSmall * 2
+                            radius: Theme.cardRadius
+                            color: Qt.rgba(1, 1, 1, 0.04)
+
+                            Text {
+                                id: noteLabel
+                                x: Theme.spacingSmall
+                                y: Theme.spacingSmall
+                                text: modelData.label || ""
+                                font.pixelSize: Theme.fontSizeXSmall
+                                font.family: Theme.fontFamily
+                                color: Theme.textSecondary
+                            }
+
+                            Text {
+                                id: noteValue
+                                x: Theme.spacingSmall
+                                y: noteLabel.height + Theme.spacingSmall
+                                width: parent.width - Theme.spacingSmall * 2
+                                text: modelData.text || "N/A"
+                                wrapMode: Text.WrapAnywhere
+                                font.pixelSize: Theme.fontSizeXSmall
+                                font.family: Theme.fontFamily
+                                color: Theme.textPrimary
+                            }
                         }
                     }
                 }
